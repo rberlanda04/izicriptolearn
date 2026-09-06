@@ -303,8 +303,16 @@ app.post('/api/auth/forgot', authLimiter, wrap(async (req, res) => {
         const link = `${process.env.CLIENT_URL || 'http://localhost:5180'}/redefinir/${token}`;
         await sendPasswordResetEmail(user.email, link);
     }
-    res.json({ ok: true });
+    // `delivery` é um fato do servidor (existe provedor de e-mail?), não da conta —
+    // dizer isso não revela se o e-mail digitado tem cadastro, então a proteção contra
+    // enumeração continua de pé. Sem provedor, a tela precisa admitir que nada foi
+    // enviado, em vez de prometer um e-mail que nunca vai chegar.
+    res.json({ ok: true, delivery: isEmailDeliveryConfigured() ? 'email' : 'none' });
 }));
+
+function isEmailDeliveryConfigured() {
+    return Boolean(process.env.RESEND_API_KEY);
+}
 
 async function sendPasswordResetEmail(to, link) {
     const apiKey = process.env.RESEND_API_KEY || '';

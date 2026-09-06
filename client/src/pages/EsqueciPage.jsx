@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Loader2, Mail } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Loader2, Mail, TriangleAlert } from 'lucide-react';
 import { api } from '../api.js';
 import { Button } from '../components/ui/button.jsx';
 import { Logo } from '../components/Logo.jsx';
@@ -9,13 +9,17 @@ import { useSeo } from '../lib/useSeo.js';
 export function EsqueciPage() {
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState('idle'); // idle | busy | done
+  // 'email' = servidor tem provedor e disparou o e-mail; 'none' = não tem provedor
+  // configurado, então nada foi enviado e a tela precisa dizer isso.
+  const [delivery, setDelivery] = useState('email');
   useSeo({ title: 'Recuperar senha', path: '/esqueci', noindex: true });
 
   const submit = async (e) => {
     e.preventDefault();
     setStatus('busy');
     try {
-      await api.forgotPassword(email);
+      const res = await api.forgotPassword(email);
+      if (res?.delivery) setDelivery(res.delivery);
     } catch {
       // Resposta é sempre ok (anti-enumeração) — erro de rede também vira "done".
     } finally {
@@ -30,7 +34,17 @@ export function EsqueciPage() {
       </Link>
       <div className="flex items-center gap-2 mb-6"><Logo size={28} /><span className="font-[var(--font-display)] font-bold">iziCripto</span></div>
       <h1 className="text-2xl font-bold">Esqueci a senha</h1>
-      {status === 'done' ? (
+      {status === 'done' && delivery === 'none' ? (
+        <div className="mt-4 rounded-xl bg-signal/10 border border-signal/30 p-4 flex items-start gap-2.5 text-sm">
+          <TriangleAlert size={17} className="text-signal shrink-0 mt-0.5" />
+          <div>
+            O envio de e-mail ainda não está ativo nesta plataforma — nenhuma mensagem foi enviada.
+            <div className="text-muted text-xs mt-1">
+              Fale com a gente em <a href="mailto:conta@izicripto.com.br" className="text-accent-deep font-semibold">conta@izicripto.com.br</a> que redefinimos sua senha manualmente.
+            </div>
+          </div>
+        </div>
+      ) : status === 'done' ? (
         <div className="mt-4 rounded-xl bg-good/10 border border-good/30 p-4 flex items-start gap-2.5 text-sm">
           <CheckCircle2 size={17} className="text-good shrink-0 mt-0.5" />
           <div>
