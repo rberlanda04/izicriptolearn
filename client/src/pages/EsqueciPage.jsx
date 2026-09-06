@@ -12,6 +12,7 @@ export function EsqueciPage() {
   // 'email' = servidor tem provedor e disparou o e-mail; 'none' = não tem provedor
   // configurado, então nada foi enviado e a tela precisa dizer isso.
   const [delivery, setDelivery] = useState('email');
+  const [supportEmail, setSupportEmail] = useState(null);
   useSeo({ title: 'Recuperar senha', path: '/esqueci', noindex: true });
 
   const submit = async (e) => {
@@ -20,6 +21,7 @@ export function EsqueciPage() {
     try {
       const res = await api.forgotPassword(email);
       if (res?.delivery) setDelivery(res.delivery);
+      if (res?.supportEmail) setSupportEmail(res.supportEmail);
     } catch {
       // Resposta é sempre ok (anti-enumeração) — erro de rede também vira "done".
     } finally {
@@ -40,7 +42,11 @@ export function EsqueciPage() {
           <div>
             O envio de e-mail ainda não está ativo nesta plataforma — nenhuma mensagem foi enviada.
             <div className="text-muted text-xs mt-1">
-              Fale com a gente em <a href="mailto:conta@izicripto.com.br" className="text-accent-deep font-semibold">conta@izicripto.com.br</a> que redefinimos sua senha manualmente.
+              {supportEmail ? (
+                <>Fale com a gente em <a href={`mailto:${supportEmail}`} className="text-accent-deep font-semibold">{supportEmail}</a> que redefinimos sua senha manualmente.</>
+              ) : (
+                <>A recuperação de senha por e-mail ainda está sendo configurada. Se você não conseguir entrar, crie uma conta nova por enquanto.</>
+              )}
             </div>
           </div>
         </div>

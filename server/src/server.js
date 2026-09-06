@@ -307,7 +307,14 @@ app.post('/api/auth/forgot', authLimiter, wrap(async (req, res) => {
     // dizer isso não revela se o e-mail digitado tem cadastro, então a proteção contra
     // enumeração continua de pé. Sem provedor, a tela precisa admitir que nada foi
     // enviado, em vez de prometer um e-mail que nunca vai chegar.
-    res.json({ ok: true, delivery: isEmailDeliveryConfigured() ? 'email' : 'none' });
+    res.json({
+        ok: true,
+        delivery: isEmailDeliveryConfigured() ? 'email' : 'none',
+        // Só devolve um canal de suporte se ele de fato existir (SUPPORT_EMAIL) — mandar
+        // o usuário escrever para um endereço inventado é o mesmo beco sem saída que a
+        // mensagem de "link enviado" já era.
+        supportEmail: process.env.SUPPORT_EMAIL || null,
+    });
 }));
 
 function isEmailDeliveryConfigured() {
@@ -320,7 +327,10 @@ async function sendPasswordResetEmail(to, link) {
         console.log(`[DEV] link de redefinição para ${to}: ${link}`);
         return;
     }
-    const from = process.env.PASSWORD_RESET_FROM || 'iziCripto <conta@izicripto.com.br>';
+    // Sem PASSWORD_RESET_FROM definido, usa o remetente de teste do Resend — que só
+    // entrega para o e-mail dono da conta Resend. Um domínio próprio verificado é o que
+    // permite enviar para usuários de verdade.
+    const from = process.env.PASSWORD_RESET_FROM || 'iziCripto <onboarding@resend.dev>';
     const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
