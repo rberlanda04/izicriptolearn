@@ -6,9 +6,9 @@ completo de cursos, módulos e aulas.
 
 ## Stack
 
-- `server/` — API REST (Express) + banco de dados via **Prisma** (SQLite em dev, troca de
-  1 linha para Postgres em produção). Autenticação por e-mail/senha (bcrypt + JWT).
-  Assinatura via **Stripe** (opcional, desligada por padrão — ver seção Billing).
+- `server/` — API REST (Express) + banco de dados **Firestore** (via `firebase-admin`).
+  Autenticação por e-mail/senha (bcrypt + JWT). Assinatura via **Stripe** (opcional,
+  desligada por padrão — ver seção Billing).
 - `client/` — React + React Router DOM + Tailwind v4.
 
 ## Como rodar
@@ -18,9 +18,9 @@ completo de cursos, módulos e aulas.
 cd server
 npm install
 cp .env.example .env        # edite JWT_SECRET (ver instruções no arquivo)
-npm run prisma:push         # cria o banco SQLite local (server/prisma/dev.db)
-npm run seed                # popula 6 cursos (39 aulas) + usuário admin
-npm start                   # API em http://localhost:4100
+                            # dev local precisa de server/secrets/firebase-admin.json
+                            # (chave de conta de serviço — nunca commitada)
+npm start                   # aplica o seed no boot e sobe a API em http://localhost:4100
 
 # Frontend (outro terminal)
 cd client
@@ -30,7 +30,17 @@ npm run dev                 # http://localhost:5180 (proxy de /api para o backen
 
 Sem `ADMIN_SEED_PASSWORD` definida no `.env`, o seed cria o admin com uma senha de
 desenvolvimento óbvia (avisada no terminal) — defina essa variável antes de rodar contra
-qualquer banco que não seja local/descartável.
+qualquer banco que não seja local/descartável. O seed roda automaticamente a cada boot
+(`ensureSeeded()` em `server.js`, via upsert — nunca apaga progresso de usuários).
+
+## Seed não-destrutivo
+
+O seed do boot (`server/src/seedFirestore.js` + `seedMerge.js`) mescla em vez de
+sobrescrever: cursos/módulos/aulas novos no `seedData.js` entram sozinhos, mas
+**edições feitas pelo painel admin (textos, módulos e aulas criados à mão,
+toggle Pro) sobrevivem a todo restart** — o seed só atualiza conteúdo que o admin
+não tocou (detecção por hash, controle em `courses_meta/*`). Boots sem novidade
+não escrevem nada nos cursos.
 
 ## Contas e planos
 
@@ -52,6 +62,27 @@ Desligado por padrão — `/api/billing/status` retorna `configured: false` e o 
 
 Nunca cole chaves da Stripe em chat/commit — elas só devem existir no `.env` local
 (já está no `.gitignore`).
+
+## Billing Pix (AbacatePay)
+
+Alternativa/complemento ao Stripe para público BR: QR + copia-e-cola transparente
+dentro de `/precos`, sem cartão e sem sair do site. Pix é pagamento **único** —
+cada cobrança paga libera Pro por 30 dias (mensal, R$ 29) ou 365 dias (anual,
+R$ 290), com expiração automática (`proExpiresAt`); renovar = gerar novo Pix.
+
+1. Crie a conta em app.abacatepay.com e gere uma chave (dev: `abc_dev_...`).
+2. Preencha `ABACATEPAY_API_KEY` no `.env` (dev = sandbox, sem dinheiro real).
+3. Em dev, o botão "Simular pagamento" no `/precos` executa o fluxo completo
+   (criar → pagar → virar Pro) sem Pix de verdade.
+4. Em produção, cadastre o webhook `https://<sua-api>/api/billing/abacate-webhook`
+   no dashboard com `ABACATEPAY_WEBHOOK_SECRET` igual ao `secret` de lá.
+
+Garantias: o Pro só é liberado após confirmação `PAID` direto na API da AbacatePay
+(webhook forjado sozinho nunca libera — polling e webhook reconferem); liberação
+é idempotente (batch atômico, retry seguro); o JWT é renovado via
+`POST /api/auth/refresh-token` após o pagamento (o token antigo diria `plan:free`).
+
+Mesma regra das chaves Stripe: nunca em chat/commit, só no `.env` (gitignored).
 
 ## Rotas do app
 

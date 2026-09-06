@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "seed": "node src/seedFirestore.js"
+    "seed": "node src/seedFirestore.js",
+    "test": "node --test __tests__/auth.test.js __tests__/billing.test.js __tests__/seedMerge.test.js __tests__/abacatepay.test.js __tests__/simState.test.js"
   },
   "license": "MIT",
   "dependencies": {

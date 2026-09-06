@@ -48,6 +48,7 @@ export function LoginPage() {
     <div className="grid lg:grid-cols-2 min-h-[calc(100vh-64px-1px)]">
       {/* Painel de marca — some em telas pequenas */}
       <div className="hidden lg:flex flex-col justify-between bg-ink text-on-dark-strong p-12 relative overflow-hidden">
+        <img src="/wallpapers/auth-chart.svg" alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover" />
         <div className="absolute -top-24 -right-16 w-80 h-80 bg-accent/20 rounded-full blur-3xl" aria-hidden="true" />
         <div className="absolute bottom-0 left-0 w-64 h-64 bg-accent/10 rounded-full blur-3xl" aria-hidden="true" />
 
@@ -131,6 +132,8 @@ export function LoginPage() {
 
           <p className="text-sm text-muted mt-6 text-center">
             Não tem conta? <Link to="/registrar" state={{ from }} className="text-accent-deep font-semibold hover:underline">Criar conta grátis</Link>
+            <span className="mx-2">·</span>
+            <Link to="/esqueci" className="text-accent-deep font-semibold hover:underline">Esqueci a senha</Link>
           </p>
         </div>
       </div>

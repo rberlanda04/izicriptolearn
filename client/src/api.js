@@ -32,6 +32,9 @@ export const api = {
   register: (data) => req('/auth/register', { method: 'POST', body: JSON.stringify(data) }),
   login: (data) => req('/auth/login', { method: 'POST', body: JSON.stringify(data) }),
   me: () => req('/auth/me'),
+  refreshToken: () => req('/auth/refresh-token', { method: 'POST' }),
+  forgotPassword: (email) => req('/auth/forgot', { method: 'POST', body: JSON.stringify({ email }) }),
+  resetPassword: (token, password) => req('/auth/reset', { method: 'POST', body: JSON.stringify({ token, password }) }),
 
   // Courses
   listCourses: () => req('/courses'),
@@ -60,8 +63,16 @@ export const api = {
   billingStatus: () => req('/billing/status'),
   checkout: (period = 'monthly') => req('/billing/checkout', { method: 'POST', body: JSON.stringify({ period }) }),
 
+  // Pix via AbacatePay (QR transparente). Após PAID, chamar refreshToken()
+  // (o JWT antigo ainda diria plan:free e o Pro não destravaria).
+  pixCreate: (period = 'monthly') => req('/billing/pix', { method: 'POST', body: JSON.stringify({ period }) }),
+  pixStatus: (id) => req(`/billing/pix/${encodeURIComponent(id)}`),
+  pixSimulate: (id) => req(`/billing/pix/${encodeURIComponent(id)}/simulate`, { method: 'POST' }),
+  pixHistory: () => req('/billing/pix/history'),
+
   // Comunidade
   joinWaitlist: (email, channel) => req('/community/waitlist', { method: 'POST', body: JSON.stringify({ email, channel }) }),
+  communityStats: () => req('/community/stats'),
 };
 
 export const tokenStorage = {

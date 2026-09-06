@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440" viewBox="0 0 1080 1440" role="img" aria-label="Painel escuro com velas de gráfico e brilho azul iziCripto">
+  <defs>
+    <radialGradient id="aglow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5B8DFF" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#5B8DFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0E141B" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#0E141B" stop-opacity="0.85"/>
+    </linearGradient>
+    <pattern id="agrid" width="60" height="60" patternUnits="userSpaceOnUse">
+      <path d="M60 0H0V60" fill="none" stroke="#5B8DFF" stroke-opacity="0.08" stroke-width="1"/>
+    </pattern>
+    <filter id="agrain">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.05"/></feComponentTransfer>
+      <feComposite operator="over" in2="SourceGraphic"/>
+    </filter>
+  </defs>
+  <rect width="1080" height="1440" fill="#0E141B"/>
+  <rect width="1080" height="1440" fill="url(#agrid)"/>
+  <ellipse cx="540" cy="380" rx="560" ry="420" fill="url(#aglow)"/>
+  <g opacity="0.85">
+    <g stroke="#8A93AC" stroke-width="3">
+      <line x1="150" y1="640" x2="150" y2="760"/><line x1="250" y1="600" x2="250" y2="700"/>
+      <line x1="350" y1="660" x2="350" y2="800"/><line x1="450" y1="560" x2="450" y2="680"/>
+      <line x1="550" y1="600" x2="550" y2="720"/><line x1="650" y1="520" x2="650" y2="640"/>
+      <line x1="750" y1="560" x2="750" y2="660"/><line x1="850" y1="480" x2="850" y2="600"/>
+      <line x1="950" y1="520" x2="950" y2="620"/>
+    </g>
+    <g>
+      <rect x="130" y="670" width="40" height="60" rx="6" fill="#eb4b6d" opacity="0.9"/>
+      <rect x="230" y="620" width="40" height="50" rx="6" fill="#2FAE6E" opacity="0.9"/>
+      <rect x="330" y="700" width="40" height="60" rx="6" fill="#eb4b6d" opacity="0.9"/>
+      <rect x="430" y="590" width="40" height="55" rx="6" fill="#2FAE6E" opacity="0.9"/>
+      <rect x="530" y="630" width="40" height="55" rx="6" fill="#2FAE6E" opacity="0.9"/>
+      <rect x="630" y="550" width="40" height="55" rx="6" fill="#2FAE6E"/>
+      <rect x="730" y="580" width="40" height="50" rx="6" fill="#eb4b6d" opacity="0.9"/>
+      <rect x="830" y="510" width="40" height="55" rx="6" fill="#2FAE6E"/>
+      <rect x="930" y="540" width="40" height="50" rx="6" fill="#2FAE6E"/>
+    </g>
+  </g>
+  <path d="M60 900 C 220 860, 340 880, 500 800 S 800 700, 1020 640" fill="none" stroke="#5B8DFF" stroke-width="5" stroke-linecap="round" opacity="0.9"/>
+  <rect width="1080" height="1440" fill="url(#fade)"/>
+  <rect width="1080" height="1440" filter="url(#agrain)" opacity="0.5"/>
+</svg>

@@ -1,19 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
 import { createChart, CandlestickSeries, createSeriesMarkers, LineStyle } from 'lightweight-charts';
+import { Loader2 } from 'lucide-react';
 import { simulatorApi } from '../api.js';
 
 const REFRESH_MS = 45000;
+const TF_STORAGE_KEY = 'izicripto_sim_tf';
+// Timeframes aceitos pelo backend (espelha server/src/simulator/timeframes.js).
+// Mantido aqui para o seletor existir mesmo antes da config do simulador carregar.
+const TIMEFRAMES = [
+  { key: '5m',  label: '5m'  },
+  { key: '15m', label: '15m' },
+  { key: '1h',  label: '1h'  },
+  { key: '4h',  label: '4h'  },
+  { key: '1d',  label: '1d'  },
+  { key: '1w',  label: '1w'  },
+  { key: '1M',  label: '1m'  },
+];
 
 // Gráfico de velas de verdade, via lightweight-charts (biblioteca open-source da
 // TradingView) em vez de desenhar candles do zero — mesmos dados (OHLCV real da OKX) que
 // a engine usa pra calcular os indicadores, então o gráfico mostra exatamente o que a
 // estratégia está "vendo".
-export function CandlestickChart({ symbol, positions = [], trades = [] }) {
+export function CandlestickChart({ symbol, positions = [], trades = [], timeframe = '15m' }) {
   const containerRef = useRef(null);
   const chartRef = useRef(null);
   const seriesRef = useRef(null);
   const priceLinesRef = useRef([]);
   const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!containerRef.current) return undefined;
@@ -38,15 +52,16 @@ export function CandlestickChart({ symbol, positions = [], trades = [] }) {
     };
   }, []);
 
-  // Busca candles reais ao trocar de par e atualiza periodicamente — não recria o
-  // gráfico, só troca os dados da série já existente.
+  // Busca candles ao trocar de par/timeframe e atualiza periodicamente. Não recria
+  // o gráfico, só troca os dados da série já existente (transição instantânea).
   useEffect(() => {
     if (!symbol) return undefined;
     let cancelled = false;
 
     async function load() {
+      setLoading(true);
       try {
-        const { candles } = await simulatorApi.getCandles(symbol);
+        const { candles } = await simulatorApi.getCandles(symbol, timeframe);
         if (cancelled || !seriesRef.current) return;
         const data = candles.map((c) => ({
           time: Math.floor(c.timestamp / 1000),
@@ -57,13 +72,18 @@ export function CandlestickChart({ symbol, positions = [], trades = [] }) {
         setError(null);
       } catch (err) {
         if (!cancelled) setError(err.message);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     }
 
     load();
-    const interval = setInterval(load, REFRESH_MS);
+    // Refresh em timeframe curto (5m/15m) é mais frequente que em 1d/1w —
+    // se não, velas de 1d atualizam a cada 45s e geram ruído de re-render.
+    const refreshMs = (timeframe === '1d' || timeframe === '1w' || timeframe === '1M') ? 5 * 60000 : REFRESH_MS;
+    const interval = setInterval(load, refreshMs);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [symbol]);
+  }, [symbol, timeframe]);
 
   // Linhas horizontais de entrada/TP/SL das posições abertas nesse par — refeitas a
   // cada mudança de posição (abrir/fechar/editar stops).
@@ -113,6 +133,11 @@ export function CandlestickChart({ symbol, positions = [], trades = [] }) {
   return (
     <div className="relative w-full h-full min-h-[260px]">
       <div ref={containerRef} className="w-full h-full min-h-[260px]" />
+      {loading && !error && (
+        <div className="absolute top-2 left-2 text-[10px] text-on-dark-muted bg-panel/70 rounded-full px-2 py-0.5 flex items-center gap-1">
+          <Loader2 size={10} className="animate-spin" /> atualizando…
+        </div>
+      )}
       {error && (
         <div className="absolute inset-0 flex items-center justify-center text-xs text-on-dark-muted bg-panel/80">
           Gráfico indisponível: {error}
@@ -121,3 +146,5 @@ export function CandlestickChart({ symbol, positions = [], trades = [] }) {
     </div>
   );
 }
+
+export { TIMEFRAMES, TF_STORAGE_KEY };

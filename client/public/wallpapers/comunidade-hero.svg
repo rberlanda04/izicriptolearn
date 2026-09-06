@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="640" viewBox="0 0 1920 640" role="img" aria-label="Rede de pessoas conectadas em azul sobre fundo escuro">
+  <defs>
+    <radialGradient id="nglow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5B8DFF" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#5B8DFF" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="ngrid" width="72" height="72" patternUnits="userSpaceOnUse">
+      <path d="M72 0H0V72" fill="none" stroke="#5B8DFF" stroke-opacity="0.07" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1920" height="640" fill="#0E141B"/>
+  <rect width="1920" height="640" fill="url(#ngrid)"/>
+  <ellipse cx="960" cy="320" rx="760" ry="330" fill="url(#nglow)"/>
+  <g stroke="#5B8DFF" stroke-opacity="0.45" stroke-width="3">
+    <line x1="560" y1="320" x2="760" y2="200"/><line x1="760" y1="200" x2="960" y2="300"/>
+    <line x1="960" y1="300" x2="1160" y2="200"/><line x1="1160" y1="200" x2="1360" y2="320"/>
+    <line x1="560" y1="320" x2="760" y2="440"/><line x1="760" y1="440" x2="960" y2="300"/>
+    <line x1="960" y1="300" x2="1160" y2="440"/><line x1="1160" y1="440" x2="1360" y2="320"/>
+    <line x1="760" y1="200" x2="760" y2="440"/><line x1="1160" y1="200" x2="1160" y2="440"/>
+  </g>
+  <g>
+    <circle cx="560" cy="320" r="26" fill="#202A38" stroke="#8FB0FF" stroke-width="4"/>
+    <circle cx="760" cy="200" r="30" fill="#202A38" stroke="#8FB0FF" stroke-width="4"/>
+    <circle cx="960" cy="300" r="44" fill="#5B8DFF"/>
+    <circle cx="960" cy="300" r="62" fill="none" stroke="#8FB0FF" stroke-opacity="0.4" stroke-width="3"/>
+    <circle cx="1160" cy="200" r="30" fill="#202A38" stroke="#8FB0FF" stroke-width="4"/>
+    <circle cx="1360" cy="320" r="26" fill="#202A38" stroke="#8FB0FF" stroke-width="4"/>
+    <circle cx="760" cy="440" r="26" fill="#202A38" stroke="#2FAE6E" stroke-width="4"/>
+    <circle cx="1160" cy="440" r="26" fill="#202A38" stroke="#2FAE6E" stroke-width="4"/>
+  </g>
+  <g fill="#F5F8FF">
+    <circle cx="960" cy="292" r="12"/>
+    <path d="M936 322 c4-14 14-20 24-20 s20 6 24 20 Z"/>
+  </g>
+</svg>

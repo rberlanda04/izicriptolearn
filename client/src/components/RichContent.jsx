@@ -75,14 +75,9 @@ function TermWithTooltip({ term, originalText }) {
 function renderFormattedInline(text) {
   if (!text) return null;
 
-  // Regex para capturar links, código inline, negrito, itálico e termos do glossário
-  const tokens = [];
-  let remaining = text;
-  let key = 0;
-
   // Tratamento simplificado de Markdown inline: **bold**, *italic*, `code`, [link](url)
   const regex = /(\*\*.*?\*\*|\*.*?\*|`.*?`|\[.*?\]\(.*?\))/g;
-  const parts = remaining.split(regex);
+  const parts = text.split(regex);
 
   return parts.map((part, i) => {
     if (!part) return null;

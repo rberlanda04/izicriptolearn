@@ -1,10 +1,9 @@
 import React, { useState, useMemo } from 'react';
-import { ArrowUpRight, ArrowDownRight, ShieldCheck, Zap, AlertCircle, Percent, Sliders } from 'lucide-react';
+import { ArrowUpRight, ArrowDownRight, Zap, AlertCircle, Sliders } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/card.jsx';
-import { Button } from '../../components/ui/button.jsx';
 import { simulatorApi } from '../api.js';
 import { cn } from '../../lib/utils.js';
-import { simCard, simTitle, simMuted, simText } from '../theme.js';
+import { simCard, simTitle } from '../theme.js';
 
 const LEVERAGE_OPTIONS = [1, 2, 3, 5, 10, 20];
 const PERCENT_OPTIONS = [25, 50, 75, 100];

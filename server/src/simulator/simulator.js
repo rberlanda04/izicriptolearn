@@ -176,6 +176,17 @@ class Simulator extends EventEmitter {
             trades: this.engine.trades,
         };
     }
+
+    // Estado persistível/restaurável da carteira (ver engine.getState/setState).
+    getState() {
+        return { capital: this.config.capital, engine: this.engine.getState() };
+    }
+
+    setState(state) {
+        if (!state || typeof state !== 'object') return;
+        if (state.engine) this.engine.setState(state.engine);
+        if (Number.isFinite(state.capital)) this.config.capital = state.capital;
+    }
 }
 
 module.exports = { Simulator };

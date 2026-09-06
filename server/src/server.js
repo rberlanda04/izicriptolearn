@@ -6,8 +6,10 @@ const rateLimit = require('express-rate-limit');
 const http = require('http');
 const { WebSocketServer } = require('ws');
 const { db, FieldValue } = require('./firestore');
-const { hashPassword, verifyPassword, signToken, verifyToken, authenticate, optionalAuthenticate, requireAdmin } = require('./auth');
+const { hashPassword, verifyPassword, signToken, verifyToken, authenticate, optionalAuthenticate, requireAdmin, resetTokenStatus } = require('./auth');
 const { isBillingConfigured, isAnnualConfigured, createCheckoutSession, constructWebhookEvent } = require('./billing');
+const { PIX_PRICES_CENTS, isAbacateConfigured, normalizePeriod, proPeriodDays, createPixCharge, checkPixCharge, simulatePixPayment } = require('./abacatepay');
+const { TIMEFRAMES, TIMEFRAME_KEYS, defaultLimitFor } = require('./simulator/timeframes');
 const { SimulatorSessionManager } = require('./simulator/sessionManager');
 const { defaultSimulatorConfig } = require('./simulator/config');
 const { runBacktest } = require('./simulator/backtest');
@@ -85,8 +87,34 @@ app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), wrap
         const session = event.data.object;
         const userId = session.client_reference_id;
         if (userId) {
-            await db.collection('users').doc(userId).update({ plan: 'pro' }).catch(() => {});
+            // Guarda o customer para mapear eventos futuros (cancelamento, etc.).
+            const patch = { plan: 'pro' };
+            if (session.customer) patch.stripeCustomerId = session.customer;
+            await db.collection('users').doc(userId).update(patch).catch(() => {});
         }
+    }
+
+    // Assinatura cancelada/encerrada no Stripe → rebaixa, EXCETO se houver um Pro
+    // via Pix ainda válido (pagamento único com prazo próprio — independe do Stripe).
+    if (event.type === 'customer.subscription.deleted') {
+        const subscription = event.data.object;
+        const customerId = typeof subscription.customer === 'string' ? subscription.customer : subscription.customer?.id;
+        if (customerId) {
+            const snap = await db.collection('users').where('stripeCustomerId', '==', customerId).limit(1).get().catch(() => null);
+            if (snap && !snap.empty) {
+                const ref = snap.docs[0].ref;
+                const data = snap.docs[0].data();
+                const pixValid = data.plan === 'pro' && data.proExpiresAt &&
+                    (data.proExpiresAt.toDate ? data.proExpiresAt.toDate() : new Date(data.proExpiresAt)).getTime() > Date.now();
+                if (!pixValid) await ref.update({ plan: 'free' }).catch(() => {});
+            }
+        }
+    }
+
+    // Falha de cobrança recorrente: só registra — o Stripe retenta sozinho e avisa
+    // o cliente; rebaixar aqui puniria atraso temporário de cartão.
+    if (event.type === 'invoice.payment_failed') {
+        console.warn('[STRIPE] pagamento recorrente falhou:', event.data?.object?.id || '(sem id)');
     }
     res.json({ received: true });
 }));
@@ -94,7 +122,10 @@ app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), wrap
 app.use(express.json({ limit: '2mb' }));
 
 function publicUser(user) {
-    return { id: user.id, email: user.email, name: user.name, role: user.role, plan: user.plan };
+    return {
+        id: user.id, email: user.email, name: user.name, role: user.role, plan: user.plan,
+        proExpiresAt: user.proExpiresAt?.toDate ? user.proExpiresAt.toDate().toISOString() : (user.proExpiresAt || null),
+    };
 }
 
 async function findUserByEmail(email) {
@@ -134,6 +165,44 @@ function isUnlocked(course, user) {
     if (!user) return false;
     if (!course.isPro) return true;
     return user.role === 'admin' || user.plan === 'pro';
+}
+
+// Plano com expiração (Pix = Pro por 30/365 dias, não assinatura recorrente):
+// o JWT carrega o plano de quando o token foi emitido — após pagar Pix ou vencer
+// o prazo, ele fica obsoleto. Por isso as rotas que decidem acesso resolvem o plano
+// no BANCO aqui, e rebaixam para free quando `proExpiresAt` passou (write único).
+// (Assinatura Stripe recorrente não tem expiração — segue vitalícia até cancelamento.)
+function proExpired(user) {
+    if (!user || user.plan !== 'pro' || !user.proExpiresAt) return false;
+    const exp = user.proExpiresAt.toDate ? user.proExpiresAt.toDate() : new Date(user.proExpiresAt);
+    return exp.getTime() <= Date.now();
+}
+
+async function withEffectivePlan(user) {
+    if (user && proExpired(user)) {
+        await db.collection('users').doc(user.id).update({ plan: 'free' }).catch(() => {});
+        return { ...user, plan: 'free' };
+    }
+    return user;
+}
+
+// { role, plan } efetivos para decisão de acesso — prefere o banco ao JWT.
+async function requestAccess(req) {
+    if (!req.user) return { role: null, plan: 'free' };
+    const user = await findUserById(req.user.sub).catch(() => null);
+    if (!user) return { role: req.user.role, plan: 'free' };
+    const fresh = await withEffectivePlan(user);
+    return { role: fresh.role || req.user.role, plan: fresh.plan || 'free' };
+}
+
+// Portão Pro do simulador: núcleo (trade ao vivo, métricas, candles) é grátis;
+// IA e backtest são o "simulador completo" do plano Pro. Responde 403 com
+// `proRequired: true` para o frontend trocar a aba por upsell em vez de erro seco.
+async function denyUnlessPro(req, res, feature) {
+    const access = await requestAccess(req);
+    if (access.plan === 'pro' || access.role === 'admin') return false;
+    res.status(403).json({ error: `${feature} é um recurso do plano Pro.`, proRequired: true });
+    return true;
 }
 
 // ---------- Auth ----------
@@ -210,22 +279,93 @@ app.post('/api/auth/login', authLimiter, wrap(async (req, res) => {
     if (!user || !(await verifyPassword(password || '', user.passwordHash))) {
         return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
     }
-    res.json({ token: signToken(user), user: publicUser(user) });
+    const fresh = await withEffectivePlan(user);
+    res.json({ token: signToken(fresh), user: publicUser(fresh) });
+}));
+
+// ---------- Recuperação de senha ----------
+// Sem provedor de e-mail configurado (RESEND_API_KEY), o link vai para o log do
+// servidor (dev local). Com Resend, envia de verdade. Resposta sempre 200 com
+// { ok:true } — mesmo para e-mail inexistente — para não permitir enumeração
+// de contas (saber quais e-mails têm cadastro).
+app.post('/api/auth/forgot', authLimiter, wrap(async (req, res) => {
+    const { email } = req.body || {};
+    const user = email ? await findUserByEmail(email).catch(() => null) : null;
+    if (user) {
+        const crypto = require('crypto');
+        const token = crypto.randomBytes(32).toString('hex');
+        await db.collection('password_resets').doc(token).set({
+            userId: user.id,
+            expiresAt: new Date(Date.now() + 3600000), // 1h
+            used: false,
+            createdAt: FieldValue.serverTimestamp(),
+        });
+        const link = `${process.env.CLIENT_URL || 'http://localhost:5180'}/redefinir/${token}`;
+        await sendPasswordResetEmail(user.email, link);
+    }
+    res.json({ ok: true });
+}));
+
+async function sendPasswordResetEmail(to, link) {
+    const apiKey = process.env.RESEND_API_KEY || '';
+    if (!apiKey) {
+        console.log(`[DEV] link de redefinição para ${to}: ${link}`);
+        return;
+    }
+    const from = process.env.PASSWORD_RESET_FROM || 'iziCripto <conta@izicripto.com.br>';
+    const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            from,
+            to,
+            subject: 'Redefina sua senha — iziCripto',
+            html: `<p>Você pediu para redefinir sua senha na iziCripto.</p><p><a href="${link}">Clique aqui para criar uma nova senha</a> (vale por 1 hora).</p><p>Se não foi você, ignore este e-mail.</p>`,
+        }),
+    });
+    if (!res.ok) console.error('[EMAIL] Resend falhou:', await res.text().catch(() => res.status));
+}
+
+app.post('/api/auth/reset', authLimiter, wrap(async (req, res) => {
+    const { token, password } = req.body || {};
+    if (!token || !password || password.length < 6) {
+        return res.status(400).json({ error: 'Token e senha (mín. 6 caracteres) são obrigatórios.' });
+    }
+    const ref = db.collection('password_resets').doc(token);
+    const snap = await ref.get();
+    if (resetTokenStatus(snap.exists ? snap.data() : null, Date.now()) !== 'ok') {
+        return res.status(400).json({ error: 'Link inválido ou expirado. Peça um novo em /esqueci.' });
+    }
+    const { userId } = snap.data();
+    await db.collection('users').doc(userId).update({ passwordHash: await hashPassword(password) });
+    await ref.update({ used: true }).catch(() => {});
+    res.json({ ok: true });
 }));
 
 app.get('/api/auth/me', authenticate, wrap(async (req, res) => {
     const user = await findUserById(req.user.sub);
     if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
-    res.json(publicUser(user));
+    const fresh = await withEffectivePlan(user);
+    res.json(publicUser(fresh));
+}));
+
+// Token renovado com plano/role atuais do banco — o frontend chama após confirmar
+// um pagamento Pix (o JWT antigo ainda diria plan:free e o Pro não destravaria).
+app.post('/api/auth/refresh-token', authenticate, wrap(async (req, res) => {
+    const user = await findUserById(req.user.sub);
+    if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
+    const fresh = await withEffectivePlan(user);
+    res.json({ token: signToken(fresh), user: publicUser(fresh) });
 }));
 
 // ---------- Courses ----------
 
 app.get('/api/courses', optionalAuthenticate, wrap(async (req, res) => {
     const courses = await listCourses();
+    const access = await requestAccess(req);
     res.json(courses.map((c) => ({
         id: c.id, title: c.title, summary: c.summary, level: c.level, category: c.category,
-        isPro: c.isPro, unlocked: isUnlocked(c, req.user),
+        isPro: c.isPro, unlocked: isUnlocked(c, access),
         moduleCount: (c.modules || []).length,
         lessonCount: (c.modules || []).reduce((s, m) => s + (m.lessons || []).length, 0),
     })));
@@ -235,7 +375,8 @@ app.get('/api/courses/:id', optionalAuthenticate, wrap(async (req, res) => {
     const course = await getFullCourse(req.params.id);
     if (!course) return res.status(404).json({ error: 'Curso não encontrado.' });
 
-    const unlocked = isUnlocked(course, req.user);
+    const access = await requestAccess(req);
+    const unlocked = isUnlocked(course, access);
     const payload = {
         ...course,
         unlocked,
@@ -447,6 +588,10 @@ app.get('/api/journey', authenticate, wrap(async (req, res) => {
     const completedIds = new Set(progressSnap.docs.map((d) => d.id));
     const totalLessons = courses.reduce((s, c) => s + (c.modules || []).reduce((s2, m) => s2 + (m.lessons || []).length, 0), 0);
     const recommendedCourseId = recommendedCourseIdFor(user?.profile);
+    // Plano efetivo do banco (com expiração do Pro-Pix aplicada) — o JWT pode
+    // estar obsoleto após pagamento ou vencimento.
+    const effective = user ? await withEffectivePlan(user) : null;
+    const access = { role: effective?.role, plan: effective?.plan || 'free' };
 
     // Só reordena pra priorizar o curso recomendado enquanto o aluno não começou nada de
     // verdade — depois disso, continuar o que já está em andamento importa mais do que a
@@ -478,7 +623,7 @@ app.get('/api/journey', authenticate, wrap(async (req, res) => {
 
     let nextLesson = null;
     for (const course of orderedCourses) {
-        if (!isUnlocked(course, req.user)) continue;
+        if (!isUnlocked(course, access)) continue;
         const modules = (course.modules || []).slice().sort((a, b) => a.order - b.order);
         for (const mod of modules) {
             const lesson = (mod.lessons || []).slice().sort((a, b) => a.order - b.order).find((l) => !completedIds.has(l.id));
@@ -502,7 +647,11 @@ app.get('/api/journey', authenticate, wrap(async (req, res) => {
 // ---------- Billing ----------
 
 app.get('/api/billing/status', (req, res) => {
-    res.json({ configured: isBillingConfigured(), annualConfigured: isAnnualConfigured() });
+    res.json({
+        configured: isBillingConfigured(),
+        annualConfigured: isAnnualConfigured(),
+        abacate: { configured: isAbacateConfigured() },
+    });
 });
 
 app.post('/api/billing/checkout', authenticate, wrap(async (req, res) => {
@@ -514,6 +663,172 @@ app.post('/api/billing/checkout', authenticate, wrap(async (req, res) => {
     } catch (err) {
         res.status(400).json({ error: err.message });
     }
+}));
+
+// ---------- Pix via AbacatePay (transparente: QR + copia-e-cola no site) ----------
+// Pix é pagamento ÚNICO — cada cobrança paga libera Pro por 30/365 dias
+// (`proExpiresAt`), não assinatura recorrente. Renovação = novo Pix.
+
+async function grantProFromPix(paymentRef, payment) {
+    // Idempotente em batch atômico: ou Pro + marcação acontecem juntos, ou nada
+    // acontece — retry de webhook/polling nunca duplica nem perde a liberação.
+    if (payment.status === 'APPLIED') return { already: true };
+    const days = proPeriodDays(payment.period);
+    const batch = db.batch();
+    batch.update(db.collection('users').doc(payment.userId), {
+        plan: 'pro',
+        proExpiresAt: new Date(Date.now() + days * 86400000),
+        lastPixPayment: paymentRef.id,
+    });
+    batch.update(paymentRef, { status: 'APPLIED', appliedAt: FieldValue.serverTimestamp() });
+    await batch.commit();
+    return { already: false };
+}
+
+async function confirmPixPayment(paymentRef, payment) {
+    // Fonte da verdade é sempre a API da AbacatePay, nunca o que o cliente diz.
+    const charge = await checkPixCharge(paymentRef.id);
+    if (charge?.status === 'PAID') {
+        await grantProFromPix(paymentRef, payment.status === 'APPLIED' ? payment : { ...payment, status: charge.status });
+        return { status: 'PAID', applied: true };
+    }
+    if (charge?.status && charge.status !== payment.status) {
+        await paymentRef.update({ status: charge.status }).catch(() => {});
+    }
+    return { status: charge?.status || payment.status, applied: false };
+}
+
+app.post('/api/billing/pix', authenticate, authLimiter, wrap(async (req, res) => {
+    if (!isAbacateConfigured()) return res.status(400).json({ error: 'Pagamento via Pix não configurado neste ambiente.' });
+    try {
+        const period = normalizePeriod(req.body?.period);
+        const user = await findUserById(req.user.sub);
+        if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
+        const charge = await createPixCharge({
+            amountCents: PIX_PRICES_CENTS[period],
+            description: `iziCripto Pro ${period === 'annual' ? 'anual' : 'mensal'} — ${user.email}`,
+            metadata: { userId: user.id, period },
+            expiresInSec: 1800, // QR vale 30 min; vencido = gerar outro
+        });
+        await db.collection('pix_payments').doc(charge.id).set({
+            userId: user.id,
+            period,
+            amountCents: charge.amount,
+            status: charge.status || 'PENDING',
+            devMode: Boolean(charge.devMode),
+            createdAt: FieldValue.serverTimestamp(),
+        });
+        res.status(201).json({
+            id: charge.id,
+            brCode: charge.brCode,
+            brCodeBase64: charge.brCodeBase64,
+            expiresAt: charge.expiresAt,
+            amountCents: charge.amount,
+            devMode: Boolean(charge.devMode),
+        });
+    } catch (err) {
+        res.status(502).json({ error: `Falha ao gerar o Pix: ${err.message}` });
+    }
+}));
+
+// Histórico de cobranças Pix do próprio usuário (para a página /conta).
+app.get('/api/billing/pix/history', authenticate, wrap(async (req, res) => {
+    const snap = await db.collection('pix_payments').where('userId', '==', req.user.sub).get();
+    const items = snap.docs
+        .map((d) => {
+            const p = d.data();
+            return {
+                id: d.id,
+                period: p.period || 'monthly',
+                amountCents: p.amountCents || null,
+                status: p.status || 'PENDING',
+                createdAt: p.createdAt?.toDate ? p.createdAt.toDate().toISOString() : null,
+            };
+        })
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    res.json(items);
+}));
+
+async function loadOwnPixPayment(req, res) {
+    const paymentRef = db.collection('pix_payments').doc(req.params.id);
+    const snap = await paymentRef.get();
+    if (!snap.exists) {
+        res.status(404).json({ error: 'Cobrança não encontrada.' });
+        return null;
+    }
+    const payment = { id: snap.id, ...snap.data() };
+    if (payment.userId !== req.user.sub) {
+        res.status(403).json({ error: 'Cobrança de outro usuário.' });
+        return null;
+    }
+    return { paymentRef, payment };
+}
+
+app.get('/api/billing/pix/:id', authenticate, wrap(async (req, res) => {
+    if (!isAbacateConfigured()) return res.status(400).json({ error: 'Pagamento via Pix não configurado.' });
+    const found = await loadOwnPixPayment(req, res);
+    if (!found) return;
+    try {
+        const result = await confirmPixPayment(found.paymentRef, found.payment);
+        res.json({ ...result, plan: result.applied ? 'pro' : undefined });
+    } catch (err) {
+        res.status(502).json({ error: `Falha ao consultar o Pix: ${err.message}` });
+    }
+}));
+
+// Atalho de teste: simula o pagamento de um QR devMode (a API real rejeita em
+// produção). Só aparece no frontend quando a cobrança veio com devMode=true.
+app.post('/api/billing/pix/:id/simulate', authenticate, wrap(async (req, res) => {
+    if (!isAbacateConfigured()) return res.status(400).json({ error: 'Pagamento via Pix não configurado.' });
+    const found = await loadOwnPixPayment(req, res);
+    if (!found) return;
+    if (!found.payment.devMode) return res.status(400).json({ error: 'Simulação disponível só em ambiente de teste.' });
+    try {
+        await simulatePixPayment(found.paymentRef.id);
+        const result = await confirmPixPayment(found.paymentRef, found.payment);
+        res.json({ ...result, plan: result.applied ? 'pro' : undefined });
+    } catch (err) {
+        res.status(502).json({ error: `Falha ao simular: ${err.message}` });
+    }
+}));
+
+// Webhook da AbacatePay (produção): cadastre
+// ABACATEPAY_WEBHOOK_URL=https://<sua-api>/api/billing/abacate-webhook no dashboard.
+// Mesmo com HMAC configurado, a liberação SEMPRE reconfere o status na API —
+// payload forjado sozinho nunca vira Pro.
+app.post('/api/billing/abacate-webhook', express.raw({ type: 'application/json' }), wrap(async (req, res) => {
+    if (!isAbacateConfigured()) return res.status(400).send('Pix não configurado.');
+    const secret = process.env.ABACATEPAY_WEBHOOK_SECRET || '';
+    if (secret) {
+        const crypto = require('crypto');
+        const raw = req.body.toString('utf8');
+        const digest = crypto.createHmac('sha256', secret).update(raw).digest('hex');
+        const got = req.headers['x-webhook-signature'] || req.headers['x-signature'] || '';
+        const match = got && got.length === digest.length
+            && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(digest));
+        if (!match) {
+            // Sem header de assinatura (ou inválido): não nega de cara — a
+            // confirmação via API abaixo é o portão real. Só registra.
+            console.warn('[ABACATEPAY] webhook sem assinatura HMAC válida; conferindo via API.');
+        }
+    }
+    let event;
+    try {
+        event = JSON.parse(req.body.toString('utf8'));
+    } catch {
+        return res.status(400).send('JSON inválido.');
+    }
+    const chargeId = event?.data?.id || event?.id || null;
+    if (!chargeId) return res.json({ received: true });
+    try {
+        const paymentRef = db.collection('pix_payments').doc(chargeId);
+        const snap = await paymentRef.get();
+        if (!snap.exists) return res.json({ received: true }); // não é nossa: ack p/ não retentar
+        await confirmPixPayment(paymentRef, { id: snap.id, ...snap.data() });
+    } catch (err) {
+        console.error('[ABACATEPAY] falha ao confirmar webhook:', err.message);
+    }
+    res.json({ received: true });
 }));
 
 // ---------- Comunidade ----------
@@ -535,6 +850,34 @@ app.post('/api/community/waitlist', authLimiter, wrap(async (req, res) => {
     res.status(201).json({ ok: true });
 }));
 
+// Estatísticas públicas da comunidade (só contagens, nenhum dado pessoal):
+// membros (alunos, sem admins), aulas concluídas no total e quantos chegaram a
+// Guardião. Cache de 60s em memória — o cálculo varre as subcoleções de
+// progresso, barato na escala atual e sem custo repetido por pageview.
+let communityStatsCache = { at: 0, data: null };
+
+app.get('/api/community/stats', wrap(async (req, res) => {
+    if (communityStatsCache.data && Date.now() - communityStatsCache.at < 60000) {
+        return res.json(communityStatsCache.data);
+    }
+    const usersSnap = await db.collection('users').get();
+    const members = usersSnap.docs.filter((d) => d.data().role !== 'admin');
+    const progSnaps = await Promise.all(
+        members.map((u) => db.collection('users').doc(u.id).collection('progress').get())
+    );
+    let lessonsCompleted = 0;
+    let guardians = 0;
+    for (const snap of progSnaps) {
+        lessonsCompleted += snap.size;
+        if (snap.size >= 30) guardians++;
+    }
+    communityStatsCache = {
+        at: Date.now(),
+        data: { members: members.length, lessonsCompleted, guardians },
+    };
+    res.json(communityStatsCache.data);
+}));
+
 // ---------- Simulador de trade (educacional) ----------
 // Cada conta logada opera sua própria carteira simulada isolada (ver sessionManager.js) —
 // por isso toda rota abaixo exige login, inclusive as de leitura: não existe mais "o"
@@ -549,23 +892,24 @@ function redactSimulatorSnapshot(snapshot) {
     return { ...snapshot, config: redactSimulatorConfig(snapshot.config) };
 }
 
-app.get('/api/simulator/status', authenticate, (req, res) => {
-    const sim = simulatorSessions.getOrCreate(req.user.sub);
+app.get('/api/simulator/status', authenticate, wrap(async (req, res) => {
+    const sim = await simulatorSessions.getOrCreate(req.user.sub);
     res.json(redactSimulatorSnapshot(sim.getSnapshot()));
-});
+}));
 
-app.get('/api/simulator/config', authenticate, (req, res) => {
-    const sim = simulatorSessions.getOrCreate(req.user.sub);
+app.get('/api/simulator/config', authenticate, wrap(async (req, res) => {
+    const sim = await simulatorSessions.getOrCreate(req.user.sub);
     res.json(redactSimulatorConfig(sim.config));
-});
+}));
 
-app.get('/api/simulator/trades', authenticate, (req, res) => {
-    const sim = simulatorSessions.getOrCreate(req.user.sub);
+app.get('/api/simulator/trades', authenticate, wrap(async (req, res) => {
+    const sim = await simulatorSessions.getOrCreate(req.user.sub);
     res.json(sim.engine.trades);
-});
+}));
 
 app.post('/api/simulator/backtest', authenticate, backtestLimiter, wrap(async (req, res) => {
-    const sim = simulatorSessions.getOrCreate(req.user.sub);
+    if (await denyUnlessPro(req, res, 'O backtest')) return;
+    const sim = await simulatorSessions.getOrCreate(req.user.sub);
     const days = Math.min(30, Math.max(1, Number(req.body?.days || 7)));
     try {
         const result = await runBacktest({ ...sim.config }, days);
@@ -576,7 +920,8 @@ app.post('/api/simulator/backtest', authenticate, backtestLimiter, wrap(async (r
 }));
 
 app.post('/api/simulator/ai-chat', authenticate, aiLimiter, wrap(async (req, res) => {
-    const sim = simulatorSessions.getOrCreate(req.user.sub);
+    if (await denyUnlessPro(req, res, 'O chat com o analista de IA')) return;
+    const sim = await simulatorSessions.getOrCreate(req.user.sub);
     if (!sim.aiAnalyst.isEnabled()) {
         return res.status(400).json({ error: 'Analista de IA não configurado neste ambiente.' });
     }
@@ -589,7 +934,8 @@ app.post('/api/simulator/ai-chat', authenticate, aiLimiter, wrap(async (req, res
 }));
 
 app.post('/api/simulator/ai-insight/:symbol', authenticate, aiLimiter, wrap(async (req, res) => {
-    const sim = simulatorSessions.getOrCreate(req.user.sub);
+    if (await denyUnlessPro(req, res, 'As análises da IA')) return;
+    const sim = await simulatorSessions.getOrCreate(req.user.sub);
     if (!sim.aiAnalyst.isEnabled()) {
         return res.status(400).json({ error: 'Analista de IA não configurado neste ambiente.' });
     }
@@ -599,15 +945,16 @@ app.post('/api/simulator/ai-insight/:symbol', authenticate, aiLimiter, wrap(asyn
 }));
 
 // Candles reais (OHLCV) pro gráfico de velas — mesma fonte (MarketData/OKX, com cache)
-// que a engine já usa pra calcular os indicadores, então o gráfico mostra exatamente os
-// dados em que a estratégia está baseando as decisões.
+// que a engine já usa pra calcular os indicadores. Aceita ?tf=5m|15m|1h|4h|1d|1w|1M.
 app.get('/api/simulator/candles/:symbol', authenticate, wrap(async (req, res) => {
-    const sim = simulatorSessions.getOrCreate(req.user.sub);
+    const sim = await simulatorSessions.getOrCreate(req.user.sub);
     const symbol = decodeURIComponent(req.params.symbol);
     if (!sim.config.symbols.includes(symbol)) return res.status(400).json({ error: 'Símbolo não suportado.' });
+    const tf = String(req.query.tf || sim.config.primaryTimeframe);
+    if (!TIMEFRAME_KEYS.has(tf)) return res.status(400).json({ error: 'Timeframe inválido.' });
     try {
-        const candles = await sim.market.fetchOHLCV(symbol, sim.config.primaryTimeframe, 200);
-        res.json({ symbol, timeframe: sim.config.primaryTimeframe, candles });
+        const candles = await sim.market.fetchOHLCV(symbol, tf, defaultLimitFor(tf));
+        res.json({ symbol, timeframe: tf, candles });
     } catch (err) {
         res.status(502).json({ error: `Falha ao buscar candles: ${err.message}` });
     }
@@ -616,9 +963,10 @@ app.get('/api/simulator/candles/:symbol', authenticate, wrap(async (req, res) =>
 // ---------- Rotas de Operação Manual & Gestão de Posições (Exchange Style) ----------
 
 app.post('/api/simulator/trade/open', authenticate, wrap(async (req, res) => {
-    const sim = simulatorSessions.getOrCreate(req.user.sub);
+    const sim = await simulatorSessions.getOrCreate(req.user.sub);
     try {
         const position = sim.openManualPosition(req.body || {});
+        simulatorSessions.saveUserState(req.user.sub).catch(() => {});
         res.status(201).json({ ok: true, position });
     } catch (err) {
         res.status(400).json({ error: err.message });
@@ -626,11 +974,12 @@ app.post('/api/simulator/trade/open', authenticate, wrap(async (req, res) => {
 }));
 
 app.post('/api/simulator/trade/close', authenticate, wrap(async (req, res) => {
-    const sim = simulatorSessions.getOrCreate(req.user.sub);
+    const sim = await simulatorSessions.getOrCreate(req.user.sub);
     const { symbol, positionId, reason } = req.body || {};
     if (!symbol) return res.status(400).json({ error: 'Símbolo é obrigatório.' });
     try {
         const trade = sim.closePositionManual(symbol, positionId, reason || 'MANUAL_CLOSE');
+        simulatorSessions.saveUserState(req.user.sub).catch(() => {});
         res.json({ ok: true, trade });
     } catch (err) {
         res.status(400).json({ error: err.message });
@@ -638,9 +987,10 @@ app.post('/api/simulator/trade/close', authenticate, wrap(async (req, res) => {
 }));
 
 app.post('/api/simulator/trade/close-all', authenticate, wrap(async (req, res) => {
-    const sim = simulatorSessions.getOrCreate(req.user.sub);
+    const sim = await simulatorSessions.getOrCreate(req.user.sub);
     try {
         const closed = sim.closeAllPositionsManual(req.body?.reason || 'MANUAL_CLOSE_ALL');
+        simulatorSessions.saveUserState(req.user.sub).catch(() => {});
         res.json({ ok: true, closedCount: closed.length, closed });
     } catch (err) {
         res.status(400).json({ error: err.message });
@@ -648,11 +998,12 @@ app.post('/api/simulator/trade/close-all', authenticate, wrap(async (req, res) =
 }));
 
 app.post('/api/simulator/trade/update-stops', authenticate, wrap(async (req, res) => {
-    const sim = simulatorSessions.getOrCreate(req.user.sub);
+    const sim = await simulatorSessions.getOrCreate(req.user.sub);
     const { symbol, positionId, takeProfit, stopLoss, isTrailingStop } = req.body || {};
     if (!symbol) return res.status(400).json({ error: 'Símbolo é obrigatório.' });
     try {
         const position = sim.updateStopsManual(symbol, positionId, { takeProfit, stopLoss, isTrailingStop });
+        simulatorSessions.saveUserState(req.user.sub).catch(() => {});
         res.json({ ok: true, position });
     } catch (err) {
         res.status(400).json({ error: err.message });
@@ -660,10 +1011,11 @@ app.post('/api/simulator/trade/update-stops', authenticate, wrap(async (req, res
 }));
 
 app.post('/api/simulator/reset', authenticate, wrap(async (req, res) => {
-    const sim = simulatorSessions.getOrCreate(req.user.sub);
+    const sim = await simulatorSessions.getOrCreate(req.user.sub);
     try {
         const initialCapital = Number(req.body?.initialCapital) || 10000;
         const result = sim.resetAccount(initialCapital);
+        simulatorSessions.saveUserState(req.user.sub).catch(() => {});
         res.json(result);
     } catch (err) {
         res.status(400).json({ error: err.message });
@@ -671,8 +1023,9 @@ app.post('/api/simulator/reset', authenticate, wrap(async (req, res) => {
 }));
 
 app.post('/api/simulator/toggle-bot', authenticate, wrap(async (req, res) => {
-    const sim = simulatorSessions.getOrCreate(req.user.sub);
+    const sim = await simulatorSessions.getOrCreate(req.user.sub);
     const result = sim.toggleBotAuto(req.body?.enabled);
+    simulatorSessions.saveUserState(req.user.sub).catch(() => {});
     res.json(result);
 }));
 
@@ -699,10 +1052,10 @@ const PORT = process.env.PORT || 4100;
 // Auto-seed no boot, sempre (não só quando o banco está vazio): em hosts de plano gratuito
 // (ex: Render free tier) o disco não é garantidamente persistente entre reinícios — a
 // instância pode "dormir" por inatividade e voltar com um banco vazio, recriando catálogo
-// e admin automaticamente. Rodar sempre (não só quando courseCount===0) também garante que
-// cursos novos adicionados a seedData.js entrem em produção no próximo deploy, sem precisar
-// de acesso manual ao banco remoto — seed() usa upsert por id de curso, então isso nunca
-// apaga módulos/aulas de cursos já existentes nem contas/progresso de usuários reais.
+// e admin automaticamente. O seed é NÃO-DESTRUTIVO (ver seedMerge.js: mescla por id,
+// preserva edições do admin via hash, nunca apaga módulos/aulas nem progresso) —
+// então rodar sempre também garante que cursos novos do seedData entrem em produção
+// no próximo deploy sem acesso manual ao banco.
 async function ensureSeeded() {
     try {
         const { seed } = require('./seedFirestore');
@@ -721,7 +1074,7 @@ const SIMULATOR_WS_EVENTS = ['log', 'analysis', 'trade_opened', 'trade_closed', 
 const httpServer = http.createServer(app);
 const wss = new WebSocketServer({ server: httpServer, path: '/ws/simulator' });
 
-wss.on('connection', (ws, req) => {
+wss.on('connection', async (ws, req) => {
     const url = new URL(req.url, 'http://localhost');
     const token = url.searchParams.get('token');
 
@@ -733,7 +1086,7 @@ wss.on('connection', (ws, req) => {
         return;
     }
 
-    const sim = simulatorSessions.getOrCreate(userId);
+    const sim = await simulatorSessions.getOrCreate(userId);
     ws.send(JSON.stringify({ type: 'snapshot', payload: redactSimulatorSnapshot(sim.getSnapshot()) }));
 
     const handlers = SIMULATOR_WS_EVENTS.map((evt) => {

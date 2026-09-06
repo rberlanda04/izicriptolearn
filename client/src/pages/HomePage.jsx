@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { ArrowRight, Award, BookOpenCheck, Clock3, Flame, LineChart, Radar, Search, ShieldAlert, ShieldCheck, Trophy } from 'lucide-react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { ArrowRight, Award, BadgeCheck, BookOpenCheck, Clock3, Flame, LineChart, Radar, Search, ShieldAlert, ShieldCheck, Trophy } from 'lucide-react';
 import { api } from '../api.js';
 import { simulatorApi } from '../simulator/api.js';
 import { useAuth } from '../AuthContext.jsx';
@@ -24,8 +24,11 @@ export function HomePage() {
 
 export function PainelPage() {
   const { user } = useAuth();
+  const location = useLocation();
   const [journey, setJourney] = useState(null);
   const [simStatus, setSimStatus] = useState(null);
+  // Chegou do checkout Pix agora: celebra uma vez (some ao navegar).
+  const [isNewPro] = useState(() => location.state?.pro === 'novo');
 
   useSeo({ title: 'Painel', path: '/painel', noindex: true });
 
@@ -38,6 +41,15 @@ export function PainelPage() {
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-10">
+      {isNewPro && (
+        <div className="mb-6 rounded-2xl bg-accent/10 border border-accent/30 p-4 flex items-center gap-3">
+          <BadgeCheck size={20} className="text-accent-deep shrink-0" />
+          <div>
+            <div className="text-sm font-bold">Pro ativado — bem-vindo.</div>
+            <div className="text-xs text-muted">Cursos avançados desbloqueados. Comece pelo DeFi na Prática ou abra o simulador.</div>
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
         <div>
           <h1 className="text-2xl font-bold">Olá, {user.name || user.email.split('@')[0]}</h1>
@@ -45,7 +57,7 @@ export function PainelPage() {
         </div>
         {journey && (
           <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5 bg-signal-soft text-signal px-3.5 py-2 rounded-full text-sm font-semibold">
+            <div className="flex items-center gap-1.5 bg-signal/15 text-[#9A5B0B] border border-signal/30 px-3.5 py-2 rounded-full text-sm font-semibold">
               <Flame size={15} /> {journey.streakDays} {journey.streakDays === 1 ? 'dia' : 'dias'} seguidos
             </div>
             <div className="flex items-center gap-1.5 bg-accent/10 text-accent-deep px-3.5 py-2 rounded-full text-sm font-semibold">
@@ -198,7 +210,7 @@ function MarketingHome() {
       {/* Hero */}
       <section className="bg-ink text-on-dark-strong relative overflow-hidden">
         <div className="absolute -top-32 -right-24 w-96 h-96 bg-accent/15 rounded-full blur-3xl" aria-hidden="true" />
-        <div className="max-w-6xl mx-auto px-6 py-24 relative grid lg:grid-cols-[1.15fr_0.85fr] gap-14 items-center">
+        <div className="max-w-6xl mx-auto px-6 py-24 relative grid lg:grid-cols-[1fr_1fr] gap-14 items-center">
           <div>
             <span className="font-[var(--font-mono)] text-xs uppercase tracking-widest text-accent">iziCripto · educação cripto honesta</span>
             <h1 className="font-[var(--font-display)] text-4xl md:text-5xl font-extrabold mt-4 leading-tight text-on-dark-strong text-balance">
@@ -233,7 +245,7 @@ function MarketingHome() {
           </div>
 
           <div className="relative hidden lg:block">
-            <img src={bannerImg} alt="" className="w-full -rotate-2 mb-6 drop-shadow-xl" aria-hidden="true" />
+            <img src={bannerImg} alt="" className="w-[115%] max-w-none -rotate-2 mb-6 drop-shadow-2xl scale-[1.08] origin-center" aria-hidden="true" />
             <div className="bg-panel-2 border border-white/10 rounded-2xl p-6 rotate-2">
               <div className="flex items-center gap-3 mb-4">
                 <span className="h-10 w-10 rounded-full bg-accent/15 flex items-center justify-center"><LineChart size={18} className="text-accent" /></span>

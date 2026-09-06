@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { courses } = require('../server/src/seedData.js');
 
-const SITE_URL = 'https://izicriptolearn.web.app';
+const SITE_URL = process.env.SITE_URL || 'https://izicriptolearn.web.app';
 const PUBLIC_DIR = path.join(__dirname, '..', 'client', 'public');
 
 const staticRoutes = [

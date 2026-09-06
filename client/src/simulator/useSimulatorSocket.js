@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { simulatorWsUrl } from './api.js';
+import { simulatorApi, simulatorWsUrl } from './api.js';
 
 const MAX_LOGS = 150;
 const MAX_HISTORY = 120;
 
+// Estados do socket — "conectando" é importante porque o backend agora é
+// assíncrono (getOrCreate restaura do Firestore) e o cliente não pode cair em
+// "Simulador offline" enquanto o handshake ainda está rolando.
+export const SIM_STATUS = { CONNECTING: 'connecting', OPEN: 'open', CLOSED: 'closed' };
+
 export function useSimulatorSocket() {
-  const [connected, setConnected] = useState(false);
+  const [status, setStatus] = useState(SIM_STATUS.CONNECTING);
   const [running, setRunning] = useState(false);
   const [config, setConfig] = useState(null);
   const [stats, setStats] = useState(null);
@@ -15,6 +20,7 @@ export function useSimulatorSocket() {
   const [historyBySymbol, setHistoryBySymbol] = useState({});
   const [aiInsights, setAiInsights] = useState([]);
   const [aiEnabled, setAiEnabled] = useState(false);
+  const [bootError, setBootError] = useState(null);
   const wsRef = useRef(null);
 
   useEffect(() => {
@@ -25,16 +31,35 @@ export function useSimulatorSocket() {
     let retryTimer;
     let ws;
 
+    // Antes de abrir o WebSocket, acorda o backend (getOrCreate restaura do
+    // Firestore). Sem isso, o handshake chega enquanto a sessão ainda está
+    // sendo montada no servidor e o cliente vê "offline" por alguns segundos.
+    let bootstrapPending = true;
+    function bootstrap() {
+      simulatorApi.getStatus()
+        .then(() => { bootstrapPending = false; if (!cancelled) connect(); })
+        .catch((err) => {
+          if (cancelled) return;
+          setBootError(err?.message || 'Backend indisponível');
+          setStatus(SIM_STATUS.CLOSED);
+          retryTimer = setTimeout(bootstrap, 5000);
+        });
+    }
+
     function connect() {
       if (cancelled) return;
+      setStatus(SIM_STATUS.CONNECTING);
       ws = new WebSocket(simulatorWsUrl());
       wsRef.current = ws;
 
-      ws.onopen = () => { if (!cancelled) setConnected(true); };
+      ws.onopen = () => { if (!cancelled) setStatus(SIM_STATUS.OPEN); };
       ws.onclose = () => {
         if (cancelled) return;
-        setConnected(false);
-        retryTimer = setTimeout(connect, 2000);
+        setStatus(SIM_STATUS.CLOSED);
+        // Se o backend caiu entre o bootstrap e o handshake, refaz o bootstrap
+        // antes de tentar de novo — o WS sozinho reconecta em loop rápido e nunca
+        // acorda o sessionManager.
+        retryTimer = setTimeout(bootstrapPending ? bootstrap : connect, 2500);
       };
       ws.onerror = () => ws.close();
 
@@ -75,7 +100,7 @@ export function useSimulatorSocket() {
       };
     }
 
-    connect();
+    bootstrap();
     return () => {
       cancelled = true;
       clearTimeout(retryTimer);
@@ -83,5 +108,9 @@ export function useSimulatorSocket() {
     };
   }, []);
 
-  return { connected, running, config, stats, trades, logs, analysisBySymbol, historyBySymbol, aiInsights, aiEnabled };
+  return {
+    status, bootError,
+    connected: status === SIM_STATUS.OPEN,
+    running, config, stats, trades, logs, analysisBySymbol, historyBySymbol, aiInsights, aiEnabled,
+  };
 }

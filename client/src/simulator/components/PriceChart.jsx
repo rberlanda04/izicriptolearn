@@ -1,13 +1,22 @@
 import { Link } from 'react-router-dom';
+import { useState } from 'react';
 import { LineChart as LineChartIcon, TrendingUp, TrendingDown, ArrowUpRight } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent, Badge } from '../../components/ui/card.jsx';
-import { CandlestickChart } from './CandlestickChart.jsx';
+import { CandlestickChart, TIMEFRAMES, TF_STORAGE_KEY } from './CandlestickChart.jsx';
 import { TokenIcon } from './TokenIcon.jsx';
 import { cn } from '../../lib/utils.js';
 import { simCard, simTitle } from '../theme.js';
 
 export function PriceChart({ symbols, activeSymbol, onSelect, analysis, positions, trades, indicatorsLessonHref }) {
   const a = analysis;
+  // Persistência local do timeframe escolhido (sobrevive a reload). O backend
+  // não precisa saber o que o cliente está vendo — só o serve.
+  const [timeframe, setTimeframe] = useState(() => {
+    if (typeof window === 'undefined') return '15m';
+    const saved = localStorage.getItem(TF_STORAGE_KEY);
+    return TIMEFRAMES.some((t) => t.key === saved) ? saved : '15m';
+  });
+  const setTf = (tf) => { setTimeframe(tf); try { localStorage.setItem(TF_STORAGE_KEY, tf); } catch {} };
 
   return (
     <Card className={simCard}>
@@ -31,8 +40,25 @@ export function PriceChart({ symbols, activeSymbol, onSelect, analysis, position
       </CardHeader>
 
       <CardContent>
+        <div className="flex items-center gap-1 overflow-x-auto mb-3 -mx-1 px-1" role="tablist" aria-label="Timeframe do gráfico">
+          {TIMEFRAMES.map((tf) => (
+            <button
+              key={tf.key}
+              role="tab"
+              aria-selected={timeframe === tf.key}
+              onClick={() => setTf(tf.key)}
+              className={cn(
+                'px-2.5 py-1 rounded-md text-xs font-semibold font-[var(--font-mono)] transition-colors shrink-0',
+                timeframe === tf.key ? 'bg-accent text-ink' : 'bg-white/5 text-on-dark-muted hover:text-on-dark-strong'
+              )}
+            >
+              {tf.label}
+            </button>
+          ))}
+        </div>
+
         <div className="h-[260px]">
-          <CandlestickChart symbol={activeSymbol} positions={positions} trades={trades} />
+          <CandlestickChart symbol={activeSymbol} positions={positions} trades={trades} timeframe={timeframe} />
         </div>
 
         {a && (

@@ -2,79 +2,98 @@ require('dotenv').config();
 const { db, FieldValue } = require('./firestore');
 const { hashPassword } = require('./auth');
 const { courses } = require('./seedData');
+const { mergeCourseWithSeed } = require('./seedMerge');
 
 // Cursos mais avançados ficam atrás do plano Pro, para demonstrar o paywall de verdade.
 const PRO_COURSE_IDS = new Set(['defi-na-pratica', 'stablecoins-e-risco', 'trading-e-gestao-de-risco']);
 
-// Cada curso vira UM documento Firestore, com módulos/aulas embutidos como array aninhado
-// (em vez de subcoleções) — o conteúdo dos cursos muda raramente e é sempre lido por
-// inteiro de uma vez, então um único doc por curso evita N consultas pra montar uma página.
-// Os ids usados são os literais de seedData.js (ex: 'les-tr-2-2'), não ids gerados — assim
-// eles ficam estáveis e previsíveis em vez de mudar a cada re-seed.
+// Seed NÃO-DESTRUTIVO (ver seedMerge.js para a política completa):
+//  - curso novo → criado integral;
+//  - curso existente → mescla: adiciona o que falta do seed (em bump de versão),
+//    atualiza conteúdo do seed só onde o admin não editou, e NUNCA apaga nada
+//    (módulos/aulas do admin, progresso de usuários e toggles de isPro sobrevivem
+//    a todo restart — era exatamente isso que o seed antigo quebrava).
+// Metadados de controle (versão + hashes) ficam em `courses_meta/{courseId}` para
+// não vazar campo interno nas respostas públicas da API de cursos.
 async function seed() {
-    const batch = db.batch();
-    for (const [ci, course] of courses.entries()) {
-        const ref = db.collection('courses').doc(course.id);
-        batch.set(ref, {
-            title: course.title,
-            summary: course.summary,
-            level: course.level,
-            category: course.category,
-            isPro: PRO_COURSE_IDS.has(course.id),
-            order: ci,
-            modules: course.modules.map((mod, mi) => ({
-                id: mod.id,
-                title: mod.title,
-                order: mi,
-                lessons: mod.lessons.map((lesson, li) => ({
-                    id: lesson.id,
-                    title: lesson.title,
-                    content: lesson.content,
-                    durationMin: lesson.durationMin,
-                    diagramKey: lesson.diagramKey || null,
-                    quiz: lesson.quiz || null,
-                    order: li,
-                })),
-            })),
-        });
+  const batch = db.batch();
+  let writes = 0;
+
+  const snaps = await Promise.all(
+    courses.map((course) => Promise.all([
+      db.collection('courses').doc(course.id).get(),
+      db.collection('courses_meta').doc(course.id).get(),
+    ]))
+  );
+
+  for (const [ci, course] of courses.entries()) {
+    const [courseSnap, metaSnap] = snaps[ci];
+    const existing = courseSnap.exists ? { id: courseSnap.id, ...courseSnap.data() } : null;
+    const meta = metaSnap.exists ? metaSnap.data() : null;
+
+    const { doc, hashes, seedVersion, changed, created, notes } = mergeCourseWithSeed(
+      existing, course, ci, PRO_COURSE_IDS.has(course.id), meta
+    );
+
+    if (changed || created) {
+      // Escreve o doc mesclado (que já preserva campos extras do admin) —
+      // `isPro` inicial vem do seed; depois o painel admin é o dono (regra 5).
+      const { id: _dropId, ...docToWrite } = doc;
+      batch.set(db.collection('courses').doc(course.id), {
+        ...docToWrite,
+        isPro: created ? doc.isPro : (existing.isPro ?? doc.isPro),
+      }, { merge: false });
+      writes++;
     }
-    await batch.commit();
-    console.log(`Seed aplicado: ${courses.length} cursos no Firestore.`);
+    // Meta de controle: só persiste quando estreou ou mudou (boots do dia a dia
+    // com tudo intacto não geram escrita nenhuma nos cursos).
+    const metaChanged = created || !meta || seedVersion !== meta.seedVersion
+      || JSON.stringify(hashes) !== JSON.stringify(meta.hashes || {});
+    if (metaChanged) {
+      batch.set(db.collection('courses_meta').doc(course.id), { seedVersion, hashes }, { merge: true });
+      writes++;
+    }
 
-    // Senha do admin de seed: SEMPRE via variável de ambiente, nunca hardcoded no
-    // código-fonte (este arquivo é público no repositório). Sem ADMIN_SEED_PASSWORD
-    // definida, usa um valor de desenvolvimento óbvio e avisa bem alto sobre isso —
-    // nunca faça deploy em produção sem definir a variável com uma senha própria.
-    const adminEmail = process.env.ADMIN_SEED_EMAIL || 'admin@izicripto.dev';
-    const adminPassword = process.env.ADMIN_SEED_PASSWORD;
-    const usingFallback = !adminPassword;
-    const finalPassword = adminPassword || 'dev-only-troque-isso';
+    const tag = created ? 'criado' : (changed ? 'mesclado' : 'intacto');
+    console.log(`[SEED] ${course.id}: ${tag}${notes.length ? ` (${notes.join('; ')})` : ''}`);
+  }
+  await batch.commit();
+  console.log(`Seed aplicado: ${courses.length} cursos no Firestore (${writes} escritas).`);
 
-    const existingSnap = await db.collection('users').where('email', '==', adminEmail).limit(1).get();
-    if (existingSnap.empty) {
-        await db.collection('users').add({
-            email: adminEmail,
-            passwordHash: await hashPassword(finalPassword),
-            name: 'Admin iziCripto',
-            role: 'admin',
-            plan: 'pro',
-            createdAt: FieldValue.serverTimestamp(),
-        });
-        if (usingFallback) {
-            console.warn(`\n⚠ ADMIN_SEED_PASSWORD não definida — usuário admin criado com senha de DESENVOLVIMENTO ('${finalPassword}').`);
-            console.warn(`  Defina ADMIN_SEED_PASSWORD no .env antes de rodar isso contra um banco de produção.\n`);
-        } else {
-            console.log(`Usuário admin criado: ${adminEmail}`);
-        }
+  // Senha do admin de seed: SEMPRE via variável de ambiente, nunca hardcoded no
+  // código-fonte (este arquivo é público no repositório). Sem ADMIN_SEED_PASSWORD
+  // definida, usa um valor de desenvolvimento óbvio e avisa bem alto sobre isso —
+  // nunca faça deploy em produção sem definir a variável com uma senha própria.
+  const adminEmail = process.env.ADMIN_SEED_EMAIL || 'admin@izicripto.dev';
+  const adminPassword = process.env.ADMIN_SEED_PASSWORD;
+  const usingFallback = !adminPassword;
+  const finalPassword = adminPassword || 'dev-only-troque-isso';
+
+  const existingSnap = await db.collection('users').where('email', '==', adminEmail).limit(1).get();
+  if (existingSnap.empty) {
+    await db.collection('users').add({
+      email: adminEmail,
+      passwordHash: await hashPassword(finalPassword),
+      name: 'Admin iziCripto',
+      role: 'admin',
+      plan: 'pro',
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    if (usingFallback) {
+      console.warn(`\n⚠ ADMIN_SEED_PASSWORD não definida — usuário admin criado com senha de DESENVOLVIMENTO ('${finalPassword}').`);
+      console.warn(`  Defina ADMIN_SEED_PASSWORD no .env antes de rodar isso contra um banco de produção.\n`);
     } else {
-        console.log('Usuário admin já existia, mantido.');
+      console.log(`Usuário admin criado: ${adminEmail}`);
     }
+  } else {
+    console.log('Usuário admin já existia, mantido.');
+  }
 }
 
 if (require.main === module) {
-    seed()
-        .then(() => process.exit(0))
-        .catch((e) => { console.error(e); process.exit(1); });
+  seed()
+    .then(() => process.exit(0))
+    .catch((e) => { console.error(e); process.exit(1); });
 }
 
 module.exports = { seed, PRO_COURSE_IDS };

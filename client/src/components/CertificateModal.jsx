@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react';
-import { Award, Download, X, CheckCircle, Sparkles } from 'lucide-react';
+import { Download, X, Sparkles } from 'lucide-react';
 import { Button } from './ui/button.jsx';
 
 export function CertificateModal({ isOpen, onClose, courseTitle, studentName, completionDate }) {
@@ -115,6 +115,7 @@ export function CertificateModal({ isOpen, onClose, courseTitle, studentName, co
       <div className="relative w-full max-w-4xl bg-panel rounded-2xl border border-sim-border shadow-2xl p-6 text-on-dark-strong flex flex-col items-center">
         <button
           onClick={onClose}
+          aria-label="Fechar certificado"
           className="absolute top-4 right-4 text-on-dark-muted hover:text-on-dark-strong p-2 rounded-full hover:bg-white/10 transition-colors"
         >
           <X size={20} />

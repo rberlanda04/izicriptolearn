@@ -1,17 +1,28 @@
-import React, { useState } from 'react';
-import { X, ShieldCheck, Check, AlertCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { X, AlertCircle } from 'lucide-react';
 import { Button } from '../../components/ui/button.jsx';
 import { simulatorApi } from '../api.js';
 import { cn } from '../../lib/utils.js';
 
 export function EditStopsModal({ isOpen, onClose, position, currentPrice, onUpdated }) {
-  if (!isOpen || !position) return null;
-
-  const [tp, setTp] = useState(position.takeProfit ? position.takeProfit.toString() : '');
-  const [sl, setSl] = useState(position.stopLoss ? position.stopLoss.toString() : '');
-  const [trailing, setTrailing] = useState(Boolean(position.isTrailingStop));
+  // Hooks sempre na mesma ordem — o `return null` condicional vem DEPOIS.
+  // Antes, o early-return antes dos useState violava as regras de hooks e
+  // fazia os valores de uma posição "grudarem" ao abrir o modal p/ outra.
+  const [tp, setTp] = useState('');
+  const [sl, setSl] = useState('');
+  const [trailing, setTrailing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+
+  // Sincroniza os campos sempre que o modal abre p/ outra posição.
+  useEffect(() => {
+    setTp(position?.takeProfit ? position.takeProfit.toString() : '');
+    setSl(position?.stopLoss ? position.stopLoss.toString() : '');
+    setTrailing(Boolean(position?.isTrailingStop));
+    setError(null);
+  }, [position]);
+
+  if (!isOpen || !position) return null;
 
   const isBuy = position.side === 'BUY';
   const price = currentPrice || position.entryPrice;
@@ -45,6 +56,7 @@ export function EditStopsModal({ isOpen, onClose, position, currentPrice, onUpda
       >
         <button
           onClick={onClose}
+          aria-label="Fechar"
           className="absolute top-4 right-4 text-on-dark-muted hover:text-on-dark-strong p-1.5 rounded-full hover:bg-white/10"
         >
           <X size={18} />

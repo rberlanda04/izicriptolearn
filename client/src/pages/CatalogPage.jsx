@@ -125,7 +125,7 @@ export function CatalogPage() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <Badge>{c.category}</Badge>
                         <Badge tone="signal">{LEVEL_LABEL[c.level]}</Badge>
-                        {c.isPro && <Badge tone="dark">PRO</Badge>}
+                        {c.isPro && <Badge tone="pro">PRO</Badge>}
                       </div>
                       <h3 className="text-lg font-bold mt-2">{c.title}</h3>
                       <p className="text-sm text-muted mt-1">{c.summary}</p>

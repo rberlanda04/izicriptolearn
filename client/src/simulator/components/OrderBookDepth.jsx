@@ -1,10 +1,10 @@
 import React, { useMemo } from 'react';
-import { Layers, ArrowDown, ArrowUp } from 'lucide-react';
+import { Layers } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/card.jsx';
 import { cn } from '../../lib/utils.js';
-import { simCard, simTitle, simMuted, simText } from '../theme.js';
+import { simCard, simTitle } from '../theme.js';
 
-export function OrderBookDepth({ symbol, currentPrice = 0 }) {
+export function OrderBookDepth({ currentPrice = 0 }) {
   const price = Number(currentPrice) || 0;
 
   // Gera níveis de livro de ofertas realistas em torno do preço atual

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowUpRight, ArrowDownRight, LayersIcon, Sliders, XCircle, Zap, AlertTriangle } from 'lucide-react';
+import { ArrowUpRight, ArrowDownRight, LayersIcon, XCircle, Zap } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent, Badge } from '../../components/ui/card.jsx';
 import { Table, THead, TBody, TR, TH, TD } from '../../components/ui/table.jsx';
 import { EditStopsModal } from './EditStopsModal.jsx';

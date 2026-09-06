@@ -38,8 +38,18 @@ export function AuthProvider({ children }) {
 
   const refresh = () => api.me().then(setUser).catch(() => {});
 
+  // Pós-pagamento: troca o JWT pelo recém-emitido (plano atualizado) e recarrega
+  // o usuário — sem isso o token antigo segue dizendo plan:free e o Pro não abre.
+  const refreshSession = async () => {
+    const { token } = await api.refreshToken();
+    tokenStorage.set(token);
+    const user = await api.me();
+    setUser(user);
+    return user;
+  };
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refresh }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, refresh, refreshSession }}>
       {children}
     </AuthContext.Provider>
   );

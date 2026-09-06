@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="Plataformas flutuantes com fluxo de luz azul e verde">
+  <defs>
+    <radialGradient id="dglow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5B8DFF" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#5B8DFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="dflow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#5B8DFF"/>
+      <stop offset="100%" stop-color="#2FAE6E"/>
+    </linearGradient>
+    <pattern id="dgrid" width="64" height="64" patternUnits="userSpaceOnUse">
+      <path d="M64 0H0V64" fill="none" stroke="#5B8DFF" stroke-opacity="0.08" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="720" fill="#0E141B"/>
+  <rect width="1280" height="720" fill="url(#dgrid)"/>
+  <ellipse cx="640" cy="360" rx="540" ry="340" fill="url(#dglow)"/>
+  <g stroke-linejoin="round">
+    <path d="M300 500 L640 590 L980 500 L640 410 Z" fill="#171D26" stroke="#8FB0FF" stroke-width="8" opacity="0.95"/>
+    <path d="M380 330 L640 400 L900 330 L640 260 Z" fill="#202A38" stroke="#5B8DFF" stroke-width="8" opacity="0.95"/>
+    <path d="M470 170 L640 225 L810 170 L640 115 Z" fill="#171D26" stroke="#2FAE6E" stroke-width="8" opacity="0.95"/>
+  </g>
+  <path d="M640 590 C 640 470, 560 430, 600 330 C 630 260, 610 240, 640 170" fill="none" stroke="url(#dflow)" stroke-width="22" stroke-linecap="round" opacity="0.9"/>
+  <circle cx="640" cy="170" r="26" fill="#2FAE6E"/>
+  <circle cx="640" cy="170" r="44" fill="none" stroke="#2FAE6E" stroke-opacity="0.4" stroke-width="3"/>
+  <g fill="#8FB0FF" opacity="0.9">
+    <circle cx="480" cy="470" r="12"/><circle cx="800" cy="470" r="12"/>
+    <circle cx="540" cy="315" r="10"/><circle cx="740" cy="315" r="10"/>
+  </g>
+</svg>

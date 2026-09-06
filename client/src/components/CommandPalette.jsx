@@ -95,7 +95,7 @@ export function CommandPalette({ isOpen, onClose }) {
             className="w-full bg-transparent text-[15px] focus:outline-none placeholder:text-muted"
           />
           {query && (
-            <button onClick={() => setQuery('')} className="text-muted hover:text-text-strong p-1">
+            <button onClick={() => setQuery('')} aria-label="Limpar busca" className="text-muted hover:text-text-strong p-1">
               <X size={16} />
             </button>
           )}

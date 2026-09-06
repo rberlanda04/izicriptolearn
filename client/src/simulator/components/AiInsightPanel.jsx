@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Bot, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Bot, Lock, RefreshCw } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent, Badge } from '../../components/ui/card.jsx';
 import { Button } from '../../components/ui/button.jsx';
 import { cn } from '../../lib/utils.js';
@@ -12,16 +13,19 @@ const KIND_LABEL = {
   market_read: 'Leitura de mercado',
 };
 
-export function AiInsightPanel({ insights, enabled, activeSymbol }) {
+export function AiInsightPanel({ insights, enabled, activeSymbol, locked }) {
   const [loading, setLoading] = useState(false);
+  const [denied, setDenied] = useState(false);
 
   const askNow = async () => {
     if (!activeSymbol) return;
     setLoading(true);
+    setDenied(false);
     try {
       await simulatorApi.requestAiInsight(activeSymbol);
-    } catch (e) {
-      // erro já aparece via log/insight de erro do backend
+    } catch (err) {
+      // 403 = plano free (a IA é Pro); qualquer outro erro aparece via log do backend.
+      if (err?.status === 403) setDenied(true);
     } finally {
       setLoading(false);
     }
@@ -31,7 +35,7 @@ export function AiInsightPanel({ insights, enabled, activeSymbol }) {
     <Card className={simCard}>
       <CardHeader>
         <CardTitle className={cn('flex items-center gap-2', simTitle)}><Bot size={15} className="text-accent" />Analista IA (NVIDIA)</CardTitle>
-        {enabled && (
+        {enabled && !locked && (
           <Button size="sm" variant="outline" className="border-sim-border text-on-dark-strong hover:border-accent" onClick={askNow} disabled={loading || !activeSymbol}>
             <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
             {loading ? 'Consultando...' : `Analisar ${activeSymbol || ''}`}
@@ -44,10 +48,17 @@ export function AiInsightPanel({ insights, enabled, activeSymbol }) {
             Analista de IA não configurado neste ambiente no momento.
           </p>
         )}
-        {enabled && insights.length === 0 && (
+        {enabled && (locked || denied) && (
+          <p className={cn('text-sm', simMuted)}>
+            <Lock size={13} className="inline mr-1" />
+            Leituras da IA são do plano Pro.{' '}
+            <Link to="/precos" className="text-accent font-semibold hover:underline">Ver planos</Link>
+          </p>
+        )}
+        {enabled && !locked && !denied && insights.length === 0 && (
           <p className={cn('text-sm', simMuted)}>Sem comentários ainda — aparecem a cada trade ou ao pedir uma leitura manual.</p>
         )}
-        {enabled && insights.length > 0 && (
+        {enabled && !locked && !denied && insights.length > 0 && (
           <div className="max-h-72 overflow-y-auto flex flex-col gap-3">
             {insights.map((i, idx) => (
               <div key={idx} className="rounded-md border border-sim-border bg-ink px-3 py-2.5">

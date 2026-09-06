@@ -676,6 +676,57 @@ class TradingEngine extends EventEmitter {
             perSymbol
         };
     }
+
+    // ---------- Persistência ( Carteira sobrevive a restart / limpeza ) ----------
+    // Trades de exibição vão capados (a doc do Firestore tem limite de 1MB) — as
+    // estatísticas usam os acumuladores, que vão completos e continuam exatas.
+
+    getState() {
+        return {
+            capital: this.config.capital,
+            balance: this.balance,
+            dayStartBalance: this.dayStartBalance,
+            dayKey: this.dayKey,
+            positions: this.positions,
+            trades: (this.trades || []).slice(-200),
+            cooldowns: this.cooldowns,
+            circuitBreakerTripped: this.circuitBreakerTripped,
+            lastOptimizedAt: this.lastOptimizedAt,
+            botAutoEnabled: this.botAutoEnabled,
+            lastPriceBySymbol: this.lastPriceBySymbol,
+            tradeCount: this.tradeCount,
+            wins: this.wins,
+            losses: this.losses,
+            cumPnl: this.cumPnl,
+            cumCosts: this.cumCosts,
+            cumGrossWins: this.cumGrossWins,
+            cumGrossLosses: this.cumGrossLosses,
+            cumDurationMinutes: this.cumDurationMinutes,
+            peakBalance: this.peakBalance,
+            maxDrawdownPercent: this.maxDrawdownPercent,
+            perSymbolStats: this.perSymbolStats,
+        };
+    }
+
+    setState(state) {
+        if (!state || typeof state !== 'object') return;
+        if (Number.isFinite(state.capital)) this.config.capital = state.capital;
+        if (Number.isFinite(state.balance)) this.balance = state.balance;
+        if (Number.isFinite(state.dayStartBalance)) this.dayStartBalance = state.dayStartBalance;
+        if (state.dayKey !== undefined) this.dayKey = state.dayKey;
+        if (state.positions && typeof state.positions === 'object') this.positions = state.positions;
+        if (Array.isArray(state.trades)) this.trades = state.trades;
+        if (state.cooldowns && typeof state.cooldowns === 'object') this.cooldowns = state.cooldowns;
+        if (typeof state.circuitBreakerTripped === 'boolean') this.circuitBreakerTripped = state.circuitBreakerTripped;
+        if (Number.isFinite(state.lastOptimizedAt)) this.lastOptimizedAt = state.lastOptimizedAt;
+        if (typeof state.botAutoEnabled === 'boolean') this.botAutoEnabled = state.botAutoEnabled;
+        if (state.lastPriceBySymbol && typeof state.lastPriceBySymbol === 'object') this.lastPriceBySymbol = state.lastPriceBySymbol;
+        for (const k of ['tradeCount', 'wins', 'losses', 'cumPnl', 'cumCosts', 'cumGrossWins', 'cumGrossLosses', 'cumDurationMinutes', 'peakBalance', 'maxDrawdownPercent']) {
+            if (Number.isFinite(state[k])) this[k] = state[k];
+        }
+        if (state.perSymbolStats && typeof state.perSymbolStats === 'object') this.perSymbolStats = state.perSymbolStats;
+        this.emit('stats', this.getStats());
+    }
 }
 
 module.exports = { TradingEngine };

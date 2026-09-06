@@ -14,7 +14,12 @@ async function req(path, options = {}) {
     ...options,
   });
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(body?.error || `${path} -> ${res.status}`);
+  if (!res.ok) {
+    const err = new Error(body?.error || `${path} -> ${res.status}`);
+    err.status = res.status;
+    err.proRequired = body?.proRequired;
+    throw err;
+  }
   return body;
 }
 
@@ -22,7 +27,7 @@ export const simulatorApi = {
   getStatus: () => req('/status'),
   getConfig: () => req('/config'),
   getTrades: () => req('/trades'),
-  getCandles: (symbol) => req(`/candles/${encodeURIComponent(symbol)}`),
+  getCandles: (symbol, tf) => req(`/candles/${encodeURIComponent(symbol)}${tf ? `?tf=${encodeURIComponent(tf)}` : ''}`),
   runBacktest: (days) => req('/backtest', { method: 'POST', body: JSON.stringify({ days }) }),
   requestAiInsight: (symbol) => req(`/ai-insight/${encodeURIComponent(symbol)}`, { method: 'POST' }),
   chat: (messages) => req('/ai-chat', { method: 'POST', body: JSON.stringify({ messages }) }),

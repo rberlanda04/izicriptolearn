@@ -127,11 +127,11 @@ export function Layout() {
 
             {user ? (
               <div className="flex items-center gap-2">
-                <span className="hidden lg:flex items-center gap-1.5 text-sm text-muted">
+                <Link to="/conta" className="hidden lg:flex items-center gap-1.5 text-sm text-muted hover:text-text-strong" title="Minha conta">
                   <User size={14} /> {user.name || user.email}
                   {user.plan === 'pro' && <span className="text-[10px] font-bold bg-accent/15 text-accent-deep px-1.5 py-0.5 rounded-full">PRO</span>}
-                </span>
-                <button onClick={logout} className="p-2 rounded-full hover:bg-accent/10 text-muted hover:text-text-strong" title="Sair">
+                </Link>
+                <button onClick={logout} aria-label="Sair da conta" className="p-2 rounded-full hover:bg-accent/10 text-muted hover:text-text-strong" title="Sair">
                   <LogOut size={15} />
                 </button>
               </div>
@@ -213,10 +213,10 @@ export function Layout() {
             <div className="pt-3 mt-2 border-t border-border-soft">
               {user ? (
                 <div className="flex items-center justify-between px-3 py-2">
-                  <span className="flex items-center gap-1.5 text-sm text-muted">
+                  <Link to="/conta" className="flex items-center gap-1.5 text-sm text-muted hover:text-text-strong">
                     <User size={14} /> {user.name || user.email}
                     {user.plan === 'pro' && <span className="text-[10px] font-bold bg-accent/15 text-accent-deep px-1.5 py-0.5 rounded-full">PRO</span>}
-                  </span>
+                  </Link>
                   <button onClick={logout} className="flex items-center gap-1.5 text-sm text-muted hover:text-text-strong">
                     <LogOut size={15} /> Sair
                   </button>

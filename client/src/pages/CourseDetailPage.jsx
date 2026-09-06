@@ -4,6 +4,8 @@ import { CheckCircle2, Circle, Clock, Lock, PlayCircle } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../AuthContext.jsx';
 import { Badge } from '../components/ui/card.jsx';
+import { buttonVariants } from '../components/ui/button.jsx';
+import { cn } from '../lib/utils.js';
 import { CourseCover } from '../components/CourseCover.jsx';
 import { Skeleton } from '../components/ui/Skeleton.jsx';
 import { staticCoverUrl } from '../lib/coverImage.js';
@@ -76,7 +78,7 @@ export function CourseDetailPage() {
           <div className="flex items-center gap-2">
             <Badge>{course.category}</Badge>
             <Badge tone="signal">{course.level}</Badge>
-            {course.isPro && <Badge className="!bg-accent/20 !text-accent">PRO</Badge>}
+            {course.isPro && <Badge tone="pro">PRO</Badge>}
           </div>
           <h1 className="text-3xl md:text-4xl font-bold mt-4 text-on-dark-strong">{course.title}</h1>
           <p className="text-on-dark mt-3 max-w-2xl">{course.summary}</p>
@@ -100,7 +102,7 @@ export function CourseDetailPage() {
           ) : firstLesson && (
             <Link
               to={`/cursos/${course.id}/aulas/${firstLesson.id}`}
-              className="inline-flex items-center gap-2 mt-8 bg-accent text-ink px-6 py-3 rounded-full font-semibold text-sm hover:bg-accent/90"
+              className={cn(buttonVariants(), 'mt-8')}
             >
               <PlayCircle size={16} /> Começar curso
             </Link>

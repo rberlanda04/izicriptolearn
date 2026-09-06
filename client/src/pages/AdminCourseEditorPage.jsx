@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Plus, Save, Trash2 } from 'lucide-react';
 import { api } from '../api.js';
 import { Card } from '../components/ui/card.jsx';
@@ -17,7 +17,6 @@ function Field({ label, className, ...props }) {
 
 export function AdminCourseEditorPage() {
   const { courseId } = useParams();
-  const navigate = useNavigate();
   const [course, setCourse] = useState(null);
   const [newModuleTitle, setNewModuleTitle] = useState('');
   const [newLesson, setNewLesson] = useState({}); // moduleId -> { title, durationMin, content }

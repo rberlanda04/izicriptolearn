@@ -55,4 +55,15 @@ function requireAdmin(req, res, next) {
     next();
 }
 
-module.exports = { hashPassword, verifyPassword, signToken, verifyToken, authenticate, optionalAuthenticate, requireAdmin };
+// Estado de um token de redefinição de senha (doc de `password_resets`):
+// 'ok' | 'missing' | 'used' | 'expired'. Pura — testável sem Firestore.
+function resetTokenStatus(docData, now = Date.now()) {
+    if (!docData) return 'missing';
+    if (docData.used) return 'used';
+    const raw = docData.expiresAt?.toDate ? docData.expiresAt.toDate() : new Date(docData.expiresAt);
+    const exp = raw instanceof Date ? raw.getTime() : NaN;
+    if (Number.isNaN(exp) || exp <= now) return 'expired';
+    return 'ok';
+}
+
+module.exports = { hashPassword, verifyPassword, signToken, verifyToken, authenticate, optionalAuthenticate, requireAdmin, resetTokenStatus };
