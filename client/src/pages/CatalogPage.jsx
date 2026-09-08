@@ -127,7 +127,7 @@ export function CatalogPage() {
                         <Badge tone="signal">{LEVEL_LABEL[c.level]}</Badge>
                         {c.isPro && <Badge tone="pro">PRO</Badge>}
                       </div>
-                      <h3 className="text-lg font-bold mt-2">{c.title}</h3>
+                      <h2 className="text-lg font-bold mt-2">{c.title}</h2>
                       <p className="text-sm text-muted mt-1">{c.summary}</p>
                       <div className="flex items-center justify-between mt-3">
                         <span className="text-xs text-muted font-[var(--font-mono)]">{c.moduleCount} módulos · {c.lessonCount} aulas</span>
@@ -156,7 +156,7 @@ export function CatalogPage() {
                 <div className="flex items-center gap-2">
                   <Badge tone="dark">Prática</Badge>
                 </div>
-                <h3 className="text-lg font-bold mt-2 text-on-dark-strong">Simulador de Trade</h3>
+                <h2 className="text-lg font-bold mt-2 text-on-dark-strong">Simulador de Trade</h2>
                 <p className="text-sm text-on-dark-muted mt-1">O fim da trilha não é o fim do aprendizado — pratique o que estudou com dados de mercado reais e dinheiro fictício.</p>
               </Card>
             </Link>

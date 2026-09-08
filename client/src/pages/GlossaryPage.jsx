@@ -28,6 +28,7 @@ export function GlossaryPage() {
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
+          aria-label="Buscar termo no glossário"
           placeholder="Buscar termo..."
           className="w-full pl-10 pr-4 py-2.5 rounded-full border border-border-soft bg-card text-sm focus:outline-none focus:border-accent"
         />

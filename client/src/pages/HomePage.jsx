@@ -225,6 +225,7 @@ function MarketingHome() {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                aria-label="Buscar cursos por assunto"
                 placeholder="O que você quer aprender? Ex: carteira fria, DeFi..."
                 className="flex-1 bg-transparent text-sm text-on-dark-strong placeholder:text-on-dark-muted focus:outline-none min-w-0"
               />

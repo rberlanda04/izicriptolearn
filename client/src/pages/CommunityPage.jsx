@@ -222,6 +222,10 @@ export function CommunityPage() {
 
       {/* Valores */}
       <section className="max-w-5xl mx-auto px-6 py-16">
+        <div className="text-center mb-10">
+          <span className="font-[var(--font-mono)] text-xs uppercase tracking-widest text-accent-deep">O que nos guia</span>
+          <h2 className="text-2xl font-bold mt-2">Quatro compromissos que valem mais que qualquer promessa</h2>
+        </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {VALUES.map(({ icon: Icon, label, text }) => (
             <div key={label} className="text-center sm:text-left">
