@@ -2,6 +2,8 @@
   "hosting": {
     "public": "client/dist",
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "comment": "trailingSlash:false serve dist/cursos/<id>/index.html direto em /cursos/<id>, sem redirecionar para a versão com barra — assim a URL servida bate com a canonical e com o sitemap. Os HTMLs por rota vêm de scripts/prerender.js; o rewrite abaixo continua atendendo qualquer rota não pré-renderizada, porque arquivo estático tem precedência sobre rewrite.",
+    "trailingSlash": false,
     "rewrites": [
       { "source": "**", "destination": "/index.html" }
     ]
