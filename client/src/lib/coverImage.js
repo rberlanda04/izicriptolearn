@@ -5,17 +5,24 @@
 // Usada em dois lugares: aqui (fallback via Pollinations.ai, gerado na hora) e em
 // scripts/generate-covers.js (capas definitivas geradas uma vez via Gemini e salvas em
 // client/public/covers/ — ver CourseCover.jsx, que tenta o arquivo estático primeiro).
-export const ART_DIRECTION = 'dramatic studio lighting, soft volumetric glow, dark gradient background fading from deep navy to black, subtle reflection below, depth of field, ultra detailed digital art, trending on artstation, 3D render';
+// Direção de arte isométrica: veio das capas que o cliente trouxe (cubos translúcidos
+// interligados, néon azul/roxo com dourado, fundo navy com trilhas de circuito). Aquelas
+// artes eram infográficos legendados em formato retrato — não cabiam no layout, e recriá-las
+// a partir da própria imagem fazia o modelo reproduzir as legendas. Descrever o estilo em
+// texto mantém a mesma linguagem visual sem herdar o texto embutido.
+export const ART_DIRECTION = 'isometric 3D illustration, glowing translucent geometric blocks with neon edges, electric blue and violet with warm gold accents, dark navy background with faint circuit-board traces, soft volumetric glow, clean uncluttered composition with generous empty space, a few hero objects only, decorative cover art (not an infographic, not a diagram, no charts), absolutely no text, no words, no letters, no numbers, no labels, no captions, no logos, no watermark';
 
 export const CATEGORY_PROMPTS = {
-  'Fundamentos': `a single glowing translucent blue cube made of interlocking geometric chain links floating in dark space, ${ART_DIRECTION}`,
-  'Segurança': `a glowing electric blue padlock made of light, protecting a bright golden key floating inside a translucent hexagonal shield, ${ART_DIRECTION}`,
-  'DeFi': `glowing blue liquid light flowing in a spiral vortex between floating geometric platforms, ${ART_DIRECTION}`,
-  'Tokens & Governança': `a cluster of glowing blue geometric coin-like tokens orbiting a floating translucent ballot box, ${ART_DIRECTION}`,
-  'Estabilidade & Risco': `an elegant glowing blue balance scale made of light, perfectly balanced, floating in dark space, ${ART_DIRECTION}`,
-  'Riscos & Golpes': `a cracked translucent glass shield glowing with an amber warning light at its center, floating in dark space, ${ART_DIRECTION}`,
-  'Bitcoin': `a large glowing orange bitcoin coin made of light floating above a network of thin connected golden threads, ${ART_DIRECTION}`,
-  'Trading': `a glowing blue and emerald green 3D candlestick chart rising like a crystal formation, floating in dark space, ${ART_DIRECTION}`,
+  'Fundamentos': `three glowing translucent cubes linked in a chain by beams of light, floating over a faint network of connected nodes, ${ART_DIRECTION}`,
+  'Segurança': `a translucent glowing cube holding a golden key inside, sealed by a luminous padlock, floating over a faint node network, ${ART_DIRECTION}`,
+  'DeFi': `glowing liquid light pouring between two floating isometric platforms connected by luminous arcs, ${ART_DIRECTION}`,
+  'Tokens & Governança': `a few glowing translucent tokens orbiting a floating isometric pedestal, ${ART_DIRECTION}`,
+  'Estabilidade & Risco': `a luminous balance scale resting in perfect equilibrium on a floating isometric platform, ${ART_DIRECTION}`,
+  'Riscos & Golpes': `a translucent shield with a single amber warning glow at its center, floating over a faint node network, ${ART_DIRECTION}`,
+  'Bitcoin': `a glowing golden bitcoin coin floating above a small cluster of isometric server blocks linked by light, ${ART_DIRECTION}`,
+  // "candlestick" sozinho faz o modelo desenhar velas de cera — descrever as barras do
+  // gráfico explicitamente é o que traz o gráfico financeiro.
+  'Trading': `a glowing financial bar chart of tall thin vertical price bars at different heights forming an upward trend, standing on a floating isometric platform, ${ART_DIRECTION}`,
 };
 
 export function buildCoverPrompt(course) {

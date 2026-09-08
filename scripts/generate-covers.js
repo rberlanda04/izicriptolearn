@@ -38,7 +38,7 @@ const MODEL = 'gemini-2.5-flash-image';
 const OUT_DIR = path.join(__dirname, '..', 'client', 'public', 'covers');
 
 async function generateCover(course, buildCoverPrompt) {
-  const prompt = `Wide 16:9 minimalist tech illustration: ${buildCoverPrompt(course)}`;
+  const prompt = `Wide 16:9 horizontal banner illustration, single unified scene filling the frame edge to edge: ${buildCoverPrompt(course)}`;
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${API_KEY}`,
     {
@@ -65,9 +65,11 @@ async function generateCover(course, buildCoverPrompt) {
   // Convertido pra WebP na hora: o PNG bruto do Gemini sai por volta de 1-1.5MB; em WebP,
   // com o fundo escuro quase liso que a direção de arte sempre produz, cai pra ~10-30KB
   // sem perda visível — importa porque essa imagem carrega em toda lista de curso.
+  // 16:9 porque é assim que a capa aparece de verdade: faixa horizontal no card do
+  // catálogo e og:image de 1200x630. Quadrado obrigava o object-cover a cortar as laterais.
   const buffer = Buffer.from(imagePart.inlineData.data, 'base64');
   const outPath = path.join(OUT_DIR, `${course.id}.webp`);
-  await sharp(buffer).resize(800, 800, { fit: 'cover' }).webp({ quality: 80 }).toFile(outPath);
+  await sharp(buffer).resize(1280, 720, { fit: 'cover' }).webp({ quality: 82 }).toFile(outPath);
   return outPath;
 }
 
